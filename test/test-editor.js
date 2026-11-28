@@ -443,6 +443,31 @@ describe("outline editor", function() {
 			expect(r.wiki.getTiddlerText("T")).toBe("! H\n\npara\n\n!! x");
 		});
 
+		it("the retype menu keeps a new item's Tab depth (picked item type, or Escape)", function() {
+			var r = render("* a\n* b");
+			r.widget.select(r.idOf("* a"));
+			r.widget.startEdit(r.idOf("* a"), {isNew: true});
+			editorKey(r, 9);
+			expect(r.widget.editor.depth).toBe(1);
+			r.widget.editMenu();
+			press(r, 27);
+			expect(r.widget.editor.depth).toBe(1);
+			r.widget.editMenu();
+			choose(r, "retype", "numbered");
+			expect(r.widget.editor.depth).toBe(1);
+			r.type("x");
+			r.widget.saveEdit();
+			expect(r.text()).toBe("* a\n*# x\n* b");
+			// A block type has no depth
+			var s = render("* a\n* b");
+			s.widget.select(s.idOf("* a"));
+			s.widget.startEdit(s.idOf("* a"), {isNew: true});
+			editorKey(s, 9);
+			s.widget.editMenu();
+			choose(s, "retype", "paragraph");
+			expect(s.widget.editor.depth).toBe(0);
+		});
+
 		it("escape on the retype menu keeps the new editor as it was", function() {
 			var r = render("para");
 			r.widget.select(r.idOf("para"));
@@ -793,6 +818,22 @@ describe("outline editor", function() {
 				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(true);
 			});
 
+			it("externalize writes nothing when the result fails the model guard", function() {
+				var r = render("a\n\nb\n\nc"),
+					real = r.widget.getAdapter();
+				r.widget.getAdapter = function() {
+					return Object.assign({}, real, {externalize: function(text, model, ids, title) {
+						var result = real.externalize(text, model, ids, title);
+						result.text = result.text.replace("c", "* c");
+						return result;
+					}});
+				};
+				r.widget.select(r.idOf("b"));
+				r.widget.externalizeSelected();
+				expect(r.wiki.getTiddlerText("T")).toBe("a\n\nb\n\nc");
+				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(false);
+			});
+
 			it("no externalize entry for sub-items in the middle", function() {
 				var r = render("* a\n** a1\n** a2\n* b");
 				r.widget.select(r.idOf("** a2"));
@@ -808,6 +849,23 @@ describe("outline editor", function() {
 				r.type("x");
 				r.widget.saveEdit();
 				expect(r.wiki.getTiddlerText("T")).toBe("* a <<pill \"x\">>\n* b");
+			});
+
+			it("the diagram editor does not save over an outside change of the diagram", function() {
+				var r = render("* a {{G}}\n* b", [TYPE, {title: "G", type: "text/plain", text: "g"}]);
+				r.widget.startTargetEdit(r.idOf("* a {{G}}"), {title: "G"});
+				r.type("mine");
+				r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler("G"), {text: "outside"}));
+				expect(r.widget.saveEdit()).toBe(false);
+				expect(r.wiki.getTiddlerText("G")).toBe("outside");
+				expect(r.widget.editor.notice).toBe("conflict");
+				// Nothing typed: nothing written over the outside change
+				var s = render("* a {{G}}\n* b", [TYPE, {title: "G", type: "text/plain", text: "g"}]);
+				s.widget.startTargetEdit(s.idOf("* a {{G}}"), {title: "G"});
+				s.wiki.addTiddler(new $tw.Tiddler(s.wiki.getTiddler("G"), {text: "outside"}));
+				expect(s.widget.saveEdit()).toBe(true);
+				expect(s.wiki.getTiddlerText("G")).toBe("outside");
+				expect(s.widget.editor).toBe(null);
 			});
 
 			it("only save and escape act in the diagram editor", function() {

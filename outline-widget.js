@@ -35,7 +35,7 @@ var Widget = require("$:/core/modules/widgets/widget.js").widget,
 	blockTypes = require("$:/plugins/rimir/outline/block-types.js");
 
 // One {{...}} or one <$transclude .../> and nothing else (an item's content, see stamp)
-var ONLY_TRANSCLUSION = /^\s*(?:\{\{[^{}]+\}\}|<\$transclude\b[^>]*\/>)\s*$/,
+var ONLY_TRANSCLUSION = /^\s*(?:\{\{[^{}]+\}\}|<\$transclude\b(?:[^>"']|"[^"]*"|'[^']*')*\/>)\s*$/,
 	AWAKE_CLASS = "rr-ol-awake",
 	MARKER_TIDDLER = "$:/plugins/rimir/outline/ui/transclusion-marker",
 	EMPTY_HINT = "$:/plugins/rimir/outline/language/block/empty-hint",
@@ -241,6 +241,12 @@ OutlineWidget.prototype.execute = function() {
 OutlineWidget.prototype.refresh = function(changedTiddlers) {
 	var changedAttributes = this.computeAttributes();
 	if(changedAttributes.tiddler) {
+		// The re-render does not destroy this widget: let go of what the awake outline holds first (quietly: no
+		// selection is written for the old tiddler)
+		this.closeOverlay(true, true);
+		this.closeMenu();
+		this.releaseEditor();
+		this.stopWatching();
 		this.refreshSelf();
 		return true;
 	}
@@ -277,9 +283,8 @@ Remove the editor (it is not part of the children). A changed buffer is kept and
 this tiddler (an ancestor re-render destroys this widget); an unchanged one is discarded (releaseEditor).
 */
 OutlineWidget.prototype.destroy = function(options) {
-	// The outline of a closing overlay leaves like a closed tiddler, unless its tiddler is open in the story too
-	var leaving = this.closingOverlay ? this.wiki.getTiddlerList(this.getVariable("tv-story-list") || "$:/StoryList")
-			.indexOf(this.tiddlerTitle) === -1 : this.leftStory();
+	// The outline of a closing overlay leaves like a closed tiddler (its state is its own, see stateTitle)
+	var leaving = this.closingOverlay || this.leftStory();
 	this.closeOverlay(true);
 	this.stopWatching();
 	this.closeMenu();
@@ -427,7 +432,9 @@ OutlineWidget.prototype.mapDiagrams = function() {
 	}
 	function walk(widget) {
 		$tw.utils.each(widget.children, function(child) {
-			var title = child.parseTreeNode && child.parseTreeNode.type === "transclude" && !child.transcludeVariable ?
+			// Only the whole tiddler (or its text field): a field or an index of a diagram tiddler is not a diagram
+			var whole = !child.transcludeIndex && (!child.transcludeField || child.transcludeField === "text"),
+				title = child.parseTreeNode && child.parseTreeNode.type === "transclude" && !child.transcludeVariable && whole ?
 					child.transcludeTitle : null,
 				tiddler = title && wiki.getTiddler(title),
 				node = tiddler && blockTypes.typeForContentType(wiki, tiddler.fields.type) ? elementNodes(child)[0] : null;

@@ -25,9 +25,10 @@ this.editor = {host, widget, id, isNew, kind, unitKind, placement, origSource, o
   origSource - own source of the unit (anchor) when the edit started; relocates it after outside changes
   origText   - tiddler text when the edit started
 
-Buffer: $:/temp/rimir/outline/edit/<title>, one per tiddler. Typing only changes the buffer; the tiddler is
-written once on save. When the same tiddler is shown twice, the view that opened the editor owns the buffer
-(module registry `owners`): other views cannot open a second editor and never touch the buffer.
+Buffer: $:/temp/rimir/outline/edit/<title> (the outline inside an overlay: $:/temp/rimir/outline/overlay/edit/<title>,
+see stateTitle). Typing only changes the buffer; the tiddler is written once on save. When the same tiddler is shown
+twice, the view that opened the editor owns its buffer (module registry `owners`): other views, also one with the other
+buffer, cannot open a second editor (otherOwner) and never touch the buffer.
 The buffer also carries what is needed to reopen the edit: fields outline-orig-source, outline-orig-start,
 outline-orig-text, outline-orig-edit (the text the editor opened with), outline-is-new (yes/no), outline-unit-kind (for a new unit: those of its anchor) and outline-depth
 (a new item's level relative to its anchor, see shiftNewItem).
@@ -48,7 +49,7 @@ var formats = require("$:/plugins/rimir/outline/formats.js"),
 	blockTypes = require("$:/plugins/rimir/outline/block-types.js"),
 	SELECTION_PREFIX = require("$:/plugins/rimir/outline/outline-keys.js").SELECTION_PREFIX;
 
-var BUFFER_PREFIX = "$:/temp/rimir/outline/edit/",
+var OWNER_PREFIXES = ["$:/temp/rimir/outline/edit/", require("$:/plugins/rimir/outline/outline-keys.js").OVERLAY_STATE_PREFIX + "edit/"],
 	EDITOR_TIDDLER = "$:/plugins/rimir/outline/ui/editor",
 	HOST_CLASS = "rr-ol-editor-host",
 	// The editor of another tiddler (a diagram) or of a template's content (startTargetEdit)
@@ -115,7 +116,7 @@ function editorState(unitKind, isNew, origSource, origStart, origText, blockType
 var methods = {};
 
 methods.bufferTitle = function() {
-	return BUFFER_PREFIX + this.tiddlerTitle;
+	return this.stateTitle("edit");
 };
 
 methods.ownsBuffer = function() {
@@ -123,12 +124,18 @@ methods.ownsBuffer = function() {
 };
 
 // The other view that has a live editor for this tiddler, or null
+// The live view with an open editor on this tiddler other than this one (its story views and the outline in an overlay
+// have different buffers: one editor per tiddler all the same), or null
 methods.otherOwner = function() {
-	var owner = ownersOf(this.wiki)[this.bufferTitle()];
-	if(!owner || owner === this || !owner.editor || owner.domNode.isConnected === false) {
-		return null;
+	var owners = ownersOf(this.wiki),
+		title = this.tiddlerTitle;
+	for(var i = 0; i < OWNER_PREFIXES.length; i++) {
+		var owner = owners[OWNER_PREFIXES[i] + title];
+		if(owner && owner !== this && owner.editor && owner.domNode.isConnected !== false) {
+			return owner;
+		}
 	}
-	return owner;
+	return null;
 };
 
 /*
@@ -171,6 +178,13 @@ methods.startEdit = function(id, opts) {
 	ed.id = id;
 	ed.multiline = isNew ? this.newTypeIsMultiline(ed.blockType) : adapter.isMultiline(this.model, id);
 	this.editor = ed;
+	// opts.depth: a new item's Tab depth (kept over the retype menu), when its level is allowed there
+	if(isNew && opts.depth && ed.kind === "item") {
+		ed.depth = opts.depth;
+		if(!this.newItemMarker()) {
+			ed.depth = 0;
+		}
+	}
 	ownersOf(this.wiki)[this.bufferTitle()] = this;
 	// A new block of a type with a starter text (a diagram: a minimal valid graph) opens with it
 	var newType = isNew && ed.blockType ? blockTypes.getBlockType(this.wiki, ed.blockType) : null,
@@ -186,7 +200,8 @@ methods.startEdit = function(id, opts) {
 		"outline-is-new": isNew ? "yes" : "no",
 		"outline-unit-kind": ed.unitKind,
 		"outline-block-type": ed.blockType,
-		"outline-insert": ed.where
+		"outline-insert": ed.where,
+		"outline-depth": ed.depth ? String(ed.depth) : undefined
 	}));
 	this.placeEditor(true);
 	// Only when opening: a re-attached editor (after a re-render) keeps its caret
@@ -520,7 +535,8 @@ methods.saveEdit = function(opts) {
 	}
 	var result;
 	if(ed.isNew && ed.blockType) {
-		result = adapter.insertBlock(current, target.model, target.id, ed.blockType, newSource, ed.where, blockTypes.getBlockTypes(this.wiki));
+		result = adapter.insertBlock(current, target.model, target.id, ed.blockType, newSource, ed.where, blockTypes.getBlockTypes(this.wiki),
+			ed.depth);
 		if(!result) {
 			this.closeEditor(true);
 			dom.focus(this.domNode);
@@ -895,11 +911,14 @@ The marker a new item after an item (Enter) is saved with, at its current depth 
 methods.newItemMarker = function() {
 	var ed = this.editor,
 		adapter = this.getAdapter();
-	if(!ed || !ed.isNew || ed.where !== "after" || ed.blockType || ed.kind !== "item" || ed.unitKind !== "item" || ed.id === -1 || !adapter ||
+	// (a new unit of a picked item type too: its marker character is the type's, see insertBlock)
+	if(!ed || !ed.isNew || ed.where !== "after" || ed.kind !== "item" || ed.unitKind !== "item" || ed.id === -1 || !adapter ||
 		!adapter.newItemMarker) {
 		return "";
 	}
-	return adapter.newItemMarker(this.model, ed.id, ed.depth) || "";
+	var marker = adapter.newItemMarker(this.model, ed.id, ed.depth) || "",
+		type = ed.blockType ? blockTypes.getBlockType(this.wiki, ed.blockType) : null;
+	return marker && type ? marker.substring(0, marker.length - 1) + type.marker : marker;
 };
 
 // Tab (1) / Shift-Tab (-1) on an empty new item: one level deeper / higher, within the range newItemMarker allows
@@ -1311,7 +1330,18 @@ methods.saveTargetEdit = function() {
 		return false;
 	}
 	if(!target.isNew) {
-		var tiddler = this.wiki.getTiddler(target.title);
+		var tiddler = this.wiki.getTiddler(target.title),
+			buffer = this.wiki.getTiddler(this.bufferTitle()),
+			orig = buffer ? buffer.fields["outline-orig-edit"] || "" : "";
+		// Changed outside since the edit started: not saved over (typed text stays in the editor; nothing typed: nothing
+		// written)
+		if(tiddler && (tiddler.fields.text || "") !== orig) {
+			if(text !== orig) {
+				this.showNotice("conflict");
+				return false;
+			}
+			tiddler = null;
+		}
 		this.closeEditor(true);
 		dom.focus(this.domNode);
 		if(tiddler && text !== (tiddler.fields.text || "")) {
@@ -1353,8 +1383,11 @@ Title of a new tiddler made by outline: the template $:/config/rimir/outline/nam
 "externalize") with $host$ (this tiddler's title) and $type$ (vars.type) filled in, and the first free number from 1.
 */
 methods.newTiddlerTitle = function(kind, vars) {
-	var base = this.wiki.getTiddlerText(NAME_PREFIX + kind, NAME_DEFAULTS[kind] || "$host$/") 
-			.replace(/\$host\$/g, this.tiddlerTitle).replace(/\$type\$/g, (vars && vars.type) || "").trim(),
+	// (function replacements: a "$" in the host title or type is no replacement pattern)
+	var host = this.tiddlerTitle,
+		type = (vars && vars.type) || "",
+		base = this.wiki.getTiddlerText(NAME_PREFIX + kind, NAME_DEFAULTS[kind] || "$host$/")
+			.replace(/\$host\$/g, function() { return host; }).replace(/\$type\$/g, function() { return type; }).trim(),
 		n = 1;
 	while(this.wiki.tiddlerExists(base + n)) {
 		n++;
@@ -1395,6 +1428,8 @@ methods.getAdapter = function() {
 	var tiddler = this.wiki.getTiddler(this.tiddlerTitle);
 	return formats.getFormat(tiddler ? tiddler.fields.type : "");
 };
+
+exports.NOTICES = NOTICES;
 
 exports.install = function(proto) {
 	$tw.utils.each(methods, function(fn, name) {

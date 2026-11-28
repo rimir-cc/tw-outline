@@ -7,13 +7,14 @@ Selection, configurable keys and structural operations of the $outline widget.
 install(proto) adds these methods to the widget prototype. They use widget.model, widget.units,
 widget.domNode and widget.tiddlerTitle (see outline-widget.js).
 
-Selection state: $:/temp/rimir/outline/selection/<title> with fields start, index and kind.
+Selection state: $:/temp/rimir/outline/selection/<title> with fields start, index and kind (the outline inside an
+overlay: under $:/temp/rimir/outline/overlay/, see stateTitle).
 After a re-render the unit with the saved start is selected again (same kind preferred, because a list
 and its first item share a start). Otherwise the saved index, clamped. Units without DOM nodes cannot
 be selected. A list item with sub-items is framed around its own lines only (drawSelectionBox).
 
-Key overview: toggleHelp sets/deletes $:/temp/rimir/outline/help/<title>; ui/body shows ui/keys-table while it is
-"yes". Escape closes it before it clears the selection.
+Key overview: toggleHelp sets/deletes helpTitle() ($:/temp/rimir/outline/help/<title>, or the overlay's own); ui/body
+and ui/overlay show ui/keys-table while it is "yes". Escape closes it before it clears the selection.
 
 \*/
 "use strict";
@@ -32,7 +33,10 @@ var formats = require("$:/plugins/rimir/outline/formats.js"),
 	scrollIntoView = dom.scrollIntoView;
 
 var SELECTION_PREFIX = "$:/temp/rimir/outline/selection/",
-	HELP_PREFIX = "$:/temp/rimir/outline/help/",
+	// The outline inside an overlay keeps its own state (selection, edit buffer, key overview) under this prefix: a
+	// story view of the same tiddler is not woken or changed by it
+	OVERLAY_STATE_PREFIX = "$:/temp/rimir/outline/overlay/",
+	OVERLAY_HOST_VARIABLE = "rr-ol-overlay-host",
 	READ_ONLY = "$:/status/IsReadOnly",
 	SELECTED_CLASS = "rr-ol-selected",
 	OWN_CLASS = "rr-ol-selected-own",
@@ -79,8 +83,15 @@ var RANGE_STEPS = {move: true, indent: true, promote: true};
 
 /* ---------- selection ---------- */
 
+// Title of this outline's state tiddler of `kind` (selection, edit, help): $:/temp/rimir/outline/<kind>/<title>, or
+// under OVERLAY_STATE_PREFIX for the outline inside an overlay
+methods.stateTitle = function(kind) {
+	return (this.getVariable(OVERLAY_HOST_VARIABLE) === "yes" ? OVERLAY_STATE_PREFIX : "$:/temp/rimir/outline/") +
+		kind + "/" + this.tiddlerTitle;
+};
+
 methods.selectionTitle = function() {
-	return SELECTION_PREFIX + this.tiddlerTitle;
+	return this.stateTitle("selection");
 };
 
 methods.isSelectable = function(id) {
@@ -554,7 +565,8 @@ methods.externalizeSelected = function() {
 		text = tiddler ? (tiddler.fields.text || "") : "",
 		title = this.newTiddlerTitle("externalize"),
 		result = tiddler ? adapter.externalize(text, this.model, ids, title) : null;
-	if(!result) {
+	// Checked like a structural operation (its removed and added units): otherwise nothing is written, no tiddler made
+	if(!result || !checkOp(this.wiki, this.model, ids[0], "externalize", result.text, this.tiddlerTitle, result)) {
 		return true;
 	}
 	this.wiki.addTiddler(new $tw.Tiddler(this.wiki.getCreationFields(), {title: title, type: "text/vnd.tiddlywiki",
@@ -602,6 +614,17 @@ methods.operateRange = function(name, arg, ids, tiddler, adapter) {
 	// and the next heading would then swap with that section): otherwise nothing is written
 	for(var n = 1; n < units.length; n++) {
 		if(units[n].start <= units[n - 1].start) {
+			return true;
+		}
+	}
+	// ... and stay together: consecutive siblings (a block moving down over a heading line goes into the next section,
+	// away from a heading of the range that moved on)
+	var after = units.map(function(u) { return findUnit(model, u.start, u.kind); }),
+		parentOf = function(id) { return id === -1 ? null : model.units[id].parent; },
+		siblings = parentOf(after[0]) === -1 ? model.roots : (after[0] === -1 ? [] : model.units[parentOf(after[0])].children),
+		at = siblings.indexOf(after[0]);
+	for(var q = 0; q < after.length; q++) {
+		if(at === -1 || siblings[at + q] !== after[q]) {
 			return true;
 		}
 	}
@@ -697,7 +720,7 @@ function typedChar(event, ch) {
 
 // The overview (ui/keys-table) is shown by the body template while this temp tiddler is "yes"
 methods.helpTitle = function() {
-	return HELP_PREFIX + this.tiddlerTitle;
+	return this.stateTitle("help");
 };
 
 methods.isHelpOpen = function() {
@@ -725,7 +748,7 @@ methods.keyMatches = function(event, name) {
 // True when `node` is in a link or button (below the outline): its click and double-click are its own
 function inControl(node, root) {
 	for(var m = node; m && m !== root; m = m.parentNode) {
-		if(m.tagName && /^(A|BUTTON)$/i.test(m.tagName)) {
+		if(m.tagName && /^(A|BUTTON|INPUT|SELECT|OPTION|TEXTAREA|LABEL)$/i.test(m.tagName)) {
 			return true;
 		}
 	}
@@ -733,7 +756,7 @@ function inControl(node, root) {
 }
 
 /*
-Idle: only Ctrl-Click (Cmd-Click) on the outline does something, outside links and buttons: it wakes the outline and
+Idle: only Ctrl-Click (Cmd-Click) on the outline does something, outside links, buttons and form controls: it wakes the outline and
 selects the clicked unit. Awake: click on a transclusion marker opens its target. Click on a stamped element selects
 its unit and focuses the container. Clicks inside the editor host are left to the editor.
 */
@@ -748,7 +771,8 @@ methods.handleClick = function(event) {
 		this.closeOverlay();
 	}
 	if(!this.awake) {
-		if(!(event.ctrlKey || event.metaKey) || inControl(node, this.domNode)) {
+		// (an outline inside this one already woke for this click: the event bubbles from it)
+		if(!(event.ctrlKey || event.metaKey) || event.defaultPrevented || inControl(node, this.domNode)) {
 			return;
 		}
 		event.preventDefault();
@@ -840,6 +864,8 @@ methods.handleDblClick = function(event) {
 };
 
 exports.SELECTION_PREFIX = SELECTION_PREFIX;
+exports.OVERLAY_STATE_PREFIX = OVERLAY_STATE_PREFIX;
+exports.OVERLAY_HOST_VARIABLE = OVERLAY_HOST_VARIABLE;
 
 exports.install = function(proto) {
 	$tw.utils.each(methods, function(fn, name) {

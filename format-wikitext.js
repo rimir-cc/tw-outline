@@ -227,12 +227,7 @@ exports.typedBlockType = function(text, u, types) {
 	var source = text.substring(u.start, u.end),
 		m = /^\$\$\$([^\r\n]+)\r?\n[\s\S]*\r?\n\$\$\$[ \t]*$/.exec(source);
 	if(!m) { return null; }
-	var contentType = m[1].trim();
-	types = types || blockTypes.getBlockTypes($tw.wiki);
-	for(var i = 0; i < types.length; i++) {
-		if(types[i].behaviour === "typed" && types[i].contentType === contentType) { return types[i]; }
-	}
-	return null;
+	return blockTypes.byContentType(types || blockTypes.getBlockTypes($tw.wiki), m[1].trim());
 };
 
 /*
@@ -354,11 +349,7 @@ function insertBlockBefore(text, u, source) {
 
 // Block type `name` of `types` (default: the registry of $tw.wiki, see block-types.js), or null
 function typeOf(name, types) {
-	types = types || blockTypes.getBlockTypes($tw.wiki);
-	for(var i = 0; i < types.length; i++) {
-		if(types[i].name === name) { return types[i]; }
-	}
-	return null;
+	return blockTypes.byName(types || blockTypes.getBlockTypes($tw.wiki), name);
 }
 
 /*
@@ -407,9 +398,10 @@ exports.insertsAfterSubtree = function(model, id, type, types) {
 Insert a new block of `type` with `content`. `where`: "after" (default) unit `id` (see insertsAfterSubtree), "before"
 it (it ends the section above), or "end" of the text (`id` is ignored: the first block of an empty tiddler). At a list
 item an item type inserts a sibling (the item's marker with the type's marker character last); other types go before
-or after the whole list (insertAnchor). Null for blank content.
+or after the whole list (insertAnchor). `depth` (after an item): the new item's Tab depth relative to it (see
+newItemMarker), its marker character still the type's. Null for blank content.
 */
-exports.insertBlock = function(text, model, id, type, content, where, types) {
+exports.insertBlock = function(text, model, id, type, content, where, types, depth) {
 	var t = typeOf(type, types), u;
 	if(!t || !content || !content.trim()) { return null; }
 	var nl = utils.eol(text), result;
@@ -426,7 +418,8 @@ exports.insertBlock = function(text, model, id, type, content, where, types) {
 		return null;
 	}
 	if(u.kind === "item") {
-		var line = u.marker.substring(0, u.marker.length - 1) + t.marker + " " + toBreaks(content);
+		var base = depth && where !== "before" ? exports.newItemMarker(model, u.id, depth) || u.marker : u.marker,
+			line = base.substring(0, base.length - 1) + t.marker + " " + toBreaks(content);
 		result = where === "before" ?
 			{text: utils.splice(text, u.start, u.start, line + nl), select: u.start} :
 			{text: utils.splice(text, u.subtreeEnd, u.subtreeEnd, nl + line), select: u.subtreeEnd + nl.length};
@@ -733,7 +726,8 @@ exports.deleteUnit = function(text, model, id, mode) {
 
 /*
 Delete a range of siblings (`ids`, document order) with their subtrees, as deleteUnit does for one unit; all items of a
-list delete the list. result.removed: every removed unit.
+list delete the list, all children of an HTML container the container (neither can stay empty; a heading stays with
+an empty section). result.removed: every removed unit.
 */
 exports.deleteRange = function(text, model, ids) {
 	if(ids.length === 1) {
@@ -742,7 +736,7 @@ exports.deleteRange = function(text, model, ids) {
 	var first = model.units[ids[0]],
 		last = model.units[ids[ids.length - 1]],
 		parent = first.parent === -1 ? null : model.units[first.parent];
-	if(parent && parent.kind === "list" && parent.children.length === ids.length) {
+	if(parent && (parent.kind === "list" || parent.kind === "container") && parent.children.length === ids.length) {
 		return exports.deleteUnit(text, model, parent.id);
 	}
 	var result = cut(text, model, first, last.subtreeEnd);
@@ -761,19 +755,31 @@ exports.canExternalize = function(model, ids) {
 	if(!first || ids.some(function(id) { return !model.units[id] || model.units[id].kind === "transclusion"; })) {
 		return false;
 	}
-	if(first.kind === "item" && first.level > 1) {
+	if(isSubItem(model, first)) {
 		var parent = model.units[first.parent],
-			items = parent ? parent.children.filter(function(c) { return model.units[c].kind === "item"; }) : [];
-		return !!parent && parent.kind === "item" && items[0] === first.id;
+			items = parent.children.filter(function(c) { return model.units[c].kind === "item"; });
+		return items[0] === first.id;
 	}
 	return true;
 };
 
+// True for a list item under another item (not a top-level item of its list)
+function isSubItem(model, u) {
+	return u.kind === "item" && u.parent !== -1 && model.units[u.parent].kind === "item";
+}
+
+// Ids of the units that lie wholly in [from, to) (with their subtrees)
+function unitsWithin(model, from, to) {
+	return model.units.filter(function(u) { return u.start >= from && u.subtreeEnd <= to; }).map(function(u) { return u.id; });
+}
+
 /*
-Returns {text, select, kind, source}: `source` is the units' text with their subtrees (list items shifted to level 1:
-their first level - 1 marker characters cut); in `text` it is replaced by a reference (referenceTo): sub-items lose
-their lines and their parent item's line ends with a block transclusion (it renders as the parent's nested list, before
-its remaining sub-items); anything else becomes a reference line. Null when not allowed (canExternalize).
+Returns {text, select, kind, source, removed, added}: `source` is the units' text with their subtrees (sub-items shifted
+up by their parent item's level: that many marker characters cut, so siblings of different levels keep their distance);
+in `text` it is replaced by a reference (referenceTo): sub-items lose their lines and their parent item's line ends with
+a block transclusion (it renders as the parent's nested list, before its remaining sub-items); anything else becomes a
+reference line (a list it splits becomes two). removed/added: the units that go and come (model checkOp "externalize").
+Null when not allowed (canExternalize).
 */
 exports.externalize = function(text, model, ids, title) {
 	if(!exports.canExternalize(model, ids)) { return null; }
@@ -782,8 +788,8 @@ exports.externalize = function(text, model, ids, title) {
 		start = first.start,
 		end = last.subtreeEnd,
 		source = text.substring(start, end);
-	if(first.kind === "item" && first.level > 1) {
-		var shift = first.level - 1;
+	if(isSubItem(model, first)) {
+		var shift = model.units[first.parent].level;
 		ids.forEach(function(id) {
 			subtreeItems(model, model.units[id]).forEach(function(x) {
 				x.cutAt = x.start - start;
@@ -804,7 +810,9 @@ exports.externalize = function(text, model, ids, title) {
 			text: utils.splice(rest, parent.end, parent.end, " " + exports.referenceTo(title, false, true)),
 			select: parent.start,
 			kind: "item",
-			source: source
+			source: source,
+			removed: unitsWithin(model, start, end),
+			added: []
 		};
 	}
 	// The reference line is set apart by blank lines; a transclude widget also needs a line break after it at the end
@@ -815,11 +823,20 @@ exports.externalize = function(text, model, ids, title) {
 		after = text.substring(end),
 		head = /\S/.test(before) ? before.replace(/\s+$/, "") + nl + nl : "",
 		tail = /\S/.test(after) ? nl + nl + after.replace(/^\s+/, "") : (ref.charAt(0) === "<" ? nl : after);
+	// A list the reference line cuts through (items before and after it) becomes two lists
+	var added = [{kind: "transclusion", level: 0}];
+	model.units.forEach(function(u) {
+		if(u.kind === "list" && u.start < start && u.subtreeEnd > end) {
+			added.push({kind: "list", level: 0});
+		}
+	});
 	return {
 		text: head + ref + tail,
 		select: head.length,
 		kind: "transclusion",
-		source: source
+		source: source,
+		removed: unitsWithin(model, start, end),
+		added: added
 	};
 };
 

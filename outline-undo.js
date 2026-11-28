@@ -50,15 +50,17 @@ methods.writeUndo = function(state) {
 	}));
 };
 
-// The saved selection {start, index, kind}, or null
+// The saved selection {start, index, kind, anchor} (anchor: a range's other end {start, kind}, or null), or null
 methods.selectionSnapshot = function() {
-	var state = this.wiki.getTiddler(this.selectionTitle());
-	return state ? {start: state.fields.start, index: state.fields.index, kind: state.fields.kind || ""} : null;
+	var state = this.wiki.getTiddler(this.selectionTitle()),
+		f = state ? state.fields : null;
+	return f ? {start: f.start, index: f.index, kind: f.kind || "",
+		anchor: f["anchor-start"] !== undefined ? {start: f["anchor-start"], kind: f["anchor-kind"] || ""} : null} : null;
 };
 
 methods.applySnapshot = function(sel) {
 	if(sel) {
-		this.saveSelection(sel.start, sel.index, sel.kind);
+		this.saveSelection(sel.start, sel.index, sel.kind, sel.anchor);
 	} else if(this.wiki.tiddlerExists(this.selectionTitle())) {
 		this.wiki.deleteTiddler(this.selectionTitle());
 	}

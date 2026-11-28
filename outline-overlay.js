@@ -33,15 +33,17 @@ as its own, so a click on the title bar does not close it. The overlay's outline
 
 var dom = require("$:/plugins/rimir/outline/dom-utils.js"),
 	findUnit = require("$:/plugins/rimir/outline/model.js").findUnit,
-	SELECTION_PREFIX = require("$:/plugins/rimir/outline/outline-keys.js").SELECTION_PREFIX;
+	mapPosition = require("$:/plugins/rimir/outline/text-utils.js").mapPosition,
+	formats = require("$:/plugins/rimir/outline/formats.js"),
+	keys = require("$:/plugins/rimir/outline/outline-keys.js"),
+	NOTICES = require("$:/plugins/rimir/outline/outline-editor.js").NOTICES;
 
 var blockTypes = require("$:/plugins/rimir/outline/block-types.js");
 
 var TEMPLATE = "$:/plugins/rimir/outline/ui/overlay",
 	DIAGRAM_TEMPLATE = "$:/plugins/rimir/outline/ui/overlay-diagram",
-	DIAGRAM_BUFFER_PREFIX = "$:/temp/rimir/outline/diagram/",
 	OVERLAY_CLASS = "rr-ol-overlay",
-	HOST_VARIABLE = "rr-ol-overlay-host";
+	HOST_VARIABLE = keys.OVERLAY_HOST_VARIABLE;
 
 function findOutline(widget) {
 	for(var i = 0; i < (widget.children || []).length; i++) {
@@ -59,14 +61,35 @@ function findOutline(widget) {
 
 var methods = {};
 
+/*
+Refused (false: the caller opens the story instead) for a missing tiddler, a tiddler that is neither a diagram nor of a
+format the outline edits (it would show an empty overlay), and a tiddler that is this outline's own or one an overlay
+below it already shows (a self-transclusion).
+*/
 methods.openOverlay = function(id, title) {
 	if(!this.isSelectable(id) || !title || !this.wiki.tiddlerExists(title)) {
 		return false;
 	}
-	this.closeOverlay();
+	for(var w = this; w; w = w.overlayHost()) {
+		if(w.tiddlerTitle === title) {
+			return false;
+		}
+	}
 	var target = this.wiki.getTiddler(title),
-		diagram = !!blockTypes.typeForContentType(this.wiki, target.fields.type),
-		buffer = diagram ? DIAGRAM_BUFFER_PREFIX + this.tiddlerTitle : "",
+		diagram = !!blockTypes.typeForContentType(this.wiki, target.fields.type);
+	if(!diagram && !formats.getFormat(target.fields.type)) {
+		return false;
+	}
+	// A diagram buffer in use by another view of this tiddler (its open overlay) is not taken over
+	var buffer = diagram ? this.stateTitle("diagram") : "";
+	if(diagram && this.wiki.tiddlerExists(buffer) && !(this.overlay && this.overlay.buffer === buffer)) {
+		return false;
+	}
+	this.closeOverlay();
+	if(this.overlay) {
+		return false;
+	}
+	var
 		unit = this.units[id].unit,
 		element = this.document.createElement("div"),
 		typed = blockTypes.typeForContentType(this.wiki, target.fields.type),
@@ -77,7 +100,7 @@ methods.openOverlay = function(id, title) {
 		this.wiki.addTiddler(new $tw.Tiddler({title: buffer, type: target.fields.type, text: target.fields.text || ""}));
 	} else {
 		// The overlay's outline wakes itself on render when its selection tiddler exists (first unit, or the kept one)
-		var selection = SELECTION_PREFIX + title;
+		var selection = keys.OVERLAY_STATE_PREFIX + "selection/" + title;
 		if(!this.wiki.tiddlerExists(selection)) {
 			this.wiki.addTiddler(new $tw.Tiddler({title: selection, start: "0", index: "0", kind: ""}));
 		}
@@ -90,7 +113,7 @@ methods.openOverlay = function(id, title) {
 		variables: variables
 	});
 	widget.render(element, null);
-	this.overlay = {id: id, start: unit.start, kind: unit.kind, title: title, element: element, widget: widget,
+	this.overlay = {id: id, start: unit.start, kind: unit.kind, text: this.model.text, title: title, element: element, widget: widget,
 		outline: diagram ? null : findOutline(widget), diagram: diagram, buffer: buffer, orig: target.fields.text || ""};
 	// The diagram's code field: Ctrl-Enter saves, Escape closes without writing
 	if(diagram) {
@@ -156,15 +179,57 @@ methods.saveOverlay = function() {
 	if(!o || !o.diagram) {
 		return false;
 	}
+	// The buffer gone (closed by another view): nothing to save
+	if(!this.wiki.tiddlerExists(o.buffer)) {
+		return false;
+	}
 	var text = this.wiki.getTiddlerText(o.buffer, ""),
-		tiddler = this.wiki.getTiddler(o.title);
-	if(tiddler && text !== (tiddler.fields.text || "")) {
+		tiddler = this.wiki.getTiddler(o.title),
+		current = tiddler ? tiddler.fields.text || "" : "";
+	// The diagram changed outside since the overlay opened: a changed source is not saved over it (the notice says so,
+	// the source stays to be copied); an unchanged one writes nothing
+	if(tiddler && current !== o.orig) {
+		if(text === o.orig) {
+			return this.closeOverlay(true);
+		}
+		this.showOverlayNotice("conflict");
+		return false;
+	}
+	if(tiddler && text !== current) {
 		this.wiki.addTiddler(new $tw.Tiddler(tiddler, {text: text}, this.wiki.getModificationFields()));
 	}
 	return this.closeOverlay(true);
 };
 
-methods.closeOverlay = function(force) {
+// Notice `name` (outline-editor NOTICES) below the overlay's title bar; replaces a previous one
+methods.showOverlayNotice = function(name) {
+	var o = this.overlay,
+		info = NOTICES[name];
+	if(!o || !info) {
+		return;
+	}
+	if(o.notice && o.notice.parentNode) {
+		o.notice.parentNode.removeChild(o.notice);
+	}
+	o.notice = this.document.createElement("div");
+	o.notice.className = info.cls;
+	o.notice.appendChild(this.document.createTextNode(info.text));
+	var bar = o.element.firstChild;
+	o.element.insertBefore(o.notice, bar ? bar.nextSibling : null);
+};
+
+// Unit id of the overlay's unit in the current model (its start mapped over text changes since it was placed), or -1
+methods.overlayUnitId = function() {
+	var o = this.overlay;
+	if(!o || !this.model || !this.units.length) {
+		return -1;
+	}
+	var start = this.model.text !== o.text ? mapPosition(o.text, this.model.text, o.start) : o.start;
+	return start === -1 ? -1 : findUnit(this.model, start, o.kind);
+};
+
+// quiet: no selection, no focus afterwards (this outline is going to show another tiddler)
+methods.closeOverlay = function(force, quiet) {
 	var o = this.overlay;
 	if(!o) {
 		return false;
@@ -172,6 +237,7 @@ methods.closeOverlay = function(force) {
 	if(!force && this.overlayBusy()) {
 		return false;
 	}
+	var id = this.overlayUnitId();
 	this.overlay = null;
 	if(o.outline) {
 		o.outline.closingOverlay = true;
@@ -183,8 +249,7 @@ methods.closeOverlay = function(force) {
 	if(o.buffer) {
 		this.wiki.deleteTiddler(o.buffer);
 	}
-	if(this.awake && this.units.length) {
-		var id = findUnit(this.model, o.start, o.kind);
+	if(this.awake && this.units.length && !quiet) {
 		if(id !== -1) {
 			this.select(id);
 		}
@@ -199,12 +264,15 @@ methods.placeOverlay = function() {
 	if(!o) {
 		return;
 	}
-	var id = this.units.length ? findUnit(this.model, o.start, o.kind) : -1;
+	// Its unit's start follows changes of the text before it
+	var id = this.overlayUnitId();
 	if(id === -1 || !this.isSelectable(id)) {
 		this.closeOverlay(true);
 		return;
 	}
 	o.id = id;
+	o.start = this.units[id].unit.start;
+	o.text = this.model.text;
 	// Over the unit: from its first shown element's top, relative to this outline's container (the positioning
 	// context; offsetTop would be relative to a positioned list or item)
 	var node = dom.firstShown(this.units[id].domNodes);

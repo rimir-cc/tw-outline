@@ -799,6 +799,73 @@ describe("outline selection and keys", function() {
 			expect(wiki.getTiddlerText("T")).toBe("p\n\nq");
 		});
 
+		it("a range of all children of an HTML container deletes the container; of all blocks of a section, not the heading", function() {
+			var wiki = makeWiki([{title: "T", text: "p\n\n<div>\n\na\n\nb\n\n</div>\n\nq"}]),
+				r = renderOutline(wiki, "T");
+			rangeOf(r, "a", "b");
+			r.widget.operate("deleteUnit");
+			expect(wiki.getTiddlerText("T")).toBe("p\n\nq");
+			var wiki2 = makeWiki([{title: "T", text: "! H\n\nx\n\ny\n\n! I"}]),
+				r2 = renderOutline(wiki2, "T");
+			rangeOf(r2, "x", "y");
+			r2.widget.operate("deleteUnit");
+			expect(wiki2.getTiddlerText("T")).toBe("! H\n\n! I");
+		});
+
+		it("a move that would split the range is refused", function() {
+			var start = "x\n\n! H\n\nh\n\n! I\n\ni",
+				wiki = makeWiki([{title: "T", text: start}]),
+				r = renderOutline(wiki, "T");
+			rangeOf(r, "x", "! H");
+			expect(key(r, KEYS.down, {alt: true}).prevented).toBe(true);
+			expect(wiki.getTiddlerText("T")).toBe(start);
+		});
+
+		function clipEvent(data) {
+			return {clipboardData: {setData: function(type, value) { data[type] = value; }, getData: function(type) { return data[type] || ""; }},
+				defaultPrevented: false, preventDefault: function() { this.defaultPrevented = true; }, stopPropagation: function() {}};
+		}
+		function focused(r, fn) {
+			var before = $tw.fakeDocument.activeElement;
+			$tw.fakeDocument.activeElement = r.widget.domNode;
+			r.widget.clipHtml = function() { return ""; };
+			try { fn(); } finally { $tw.fakeDocument.activeElement = before; }
+		}
+
+		it("copy flashes every unit of the range", function() {
+			var r = renderOutline(makeWiki([{title: "T", text: "a\n\nb\n\nc"}]), "T");
+			rangeOf(r, "a", "b");
+			focused(r, function() { r.widget.handleCopy(clipEvent({})); });
+			var flashed = r.widget.units.filter(function(e) { return e.domNodes.length && hasClass(e.domNodes[0], "rr-ol-copied"); })
+				.map(function(e) { return e.unit.id; });
+			expect(flashed).toEqual([idOf(r, "a"), idOf(r, "b")]);
+		});
+
+		it("paste goes after the range's last unit, whichever end moves", function() {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb\n\nc"}]),
+				r = renderOutline(wiki, "T");
+			r.widget.select(idOf(r, "b"));
+			r.widget.selectRange(idOf(r, "b"), idOf(r, "a"));
+			expect(r.widget.selectedId).toBe(idOf(r, "a"));
+			focused(r, function() { r.widget.handlePaste(clipEvent({"text/plain": "new"})); });
+			expect(wiki.getTiddlerText("T")).toBe("a\n\nb\n\nnew\n\nc");
+		});
+
+		it("undo and redo bring the range back", function() {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb\n\nc\n\nd"}]),
+				r = renderOutline(wiki, "T");
+			rangeOf(r, "b", "c");
+			key(r, KEYS.down, {alt: true});
+			r.refresh();
+			r.widget.undoStep(true);
+			r.refresh();
+			expect(wiki.getTiddlerText("T")).toBe("a\n\nb\n\nc\n\nd");
+			expect(sources(r)).toEqual(["b", "c"]);
+			r.widget.undoStep(false);
+			r.refresh();
+			expect(sources(r)).toEqual(["b", "c"]);
+		});
+
 		it("copy takes the whole span as one clip", function() {
 			var r = renderOutline(makeWiki([{title: "T", text: "* a\n** a1\n* b\n* c"}]), "T");
 			rangeOf(r, "* a", "* b");

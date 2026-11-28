@@ -72,7 +72,7 @@ function makeType(tiddler) {
 			type.make = function(c) { return bangs + " " + utils.toBreaks(c); };
 			break;
 		case "item":
-			if(!/^[*#>]+$/.test(type.marker)) { return null; }
+			if(!/^[*#>]$/.test(type.marker)) { return null; }
 			type.make = function(c) { return type.marker + " " + utils.toBreaks(c); };
 			break;
 		case "fenced":
@@ -103,18 +103,26 @@ exports.getBlockTypes = function(wiki) {
 	});
 };
 
-exports.getBlockType = function(wiki, name) {
-	var types = exports.getBlockTypes(wiki);
+// The type named `name` in the list `types`, or null
+exports.byName = function(types, name) {
 	for(var i = 0; i < types.length; i++) {
 		if(types[i].name === name) { return types[i]; }
 	}
 	return null;
 };
 
-exports.typeForContentType = function(wiki, contentType) {
-	var types = exports.getBlockTypes(wiki);
+// The typed type (a diagram) for tiddler type `contentType` in the list `types`, or null
+exports.byContentType = function(types, contentType) {
 	for(var i = 0; i < types.length; i++) {
 		if(types[i].behaviour === "typed" && types[i].contentType === contentType) { return types[i]; }
 	}
 	return null;
+};
+
+exports.getBlockType = function(wiki, name) {
+	return exports.byName(exports.getBlockTypes(wiki), name);
+};
+
+exports.typeForContentType = function(wiki, contentType) {
+	return exports.byContentType(exports.getBlockTypes(wiki), contentType);
 };

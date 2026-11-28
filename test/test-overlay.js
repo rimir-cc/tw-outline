@@ -17,6 +17,7 @@ describe("outline overlay", function() {
 	function pluginTiddlers() {
 		return $tw.wiki.filterTiddlers("[all[shadows+tiddlers]prefix[$:/config/shortcuts/outline-]] " +
 			"[[$:/plugins/rimir/outline/ui/editor]] [[$:/plugins/rimir/outline/ui/overlay]] [[$:/plugins/rimir/outline/ui/overlay-diagram]] [[$:/plugins/rimir/outline/ui/overlay-bar]] [[$:/plugins/rimir/outline/ui/diagram-tools]] " +
+			"[[$:/plugins/rimir/outline/ui/help-toggle]] [[$:/plugins/rimir/outline/ui/help-panel]] [[$:/plugins/rimir/outline/ui/keys-table]] " +
 			"[all[shadows+tiddlers]tag[$:/tags/rimir/outline/BlockType]prefix[$:/plugins/rimir/outline/]] [[$:/tags/rimir/outline/BlockType]]").map(function(title) {
 			return $tw.wiki.getTiddler(title).fields;
 		});
@@ -74,7 +75,30 @@ describe("outline overlay", function() {
 		return (el.attributes && el.attributes["class"] || "").split(" ").indexOf(cls) !== -1;
 	}
 
-	var X = {title: "X", text: "* x1\n* x2"};
+	var X = {title: "X", text: "* x1\n* x2"},
+		OVERLAY_STATE = "$:/temp/rimir/outline/overlay/";
+
+	// Elements below `node` with class `cls`
+	function byClass(node, cls, out) {
+		out = out || [];
+		$tw.utils.each(node.children, function(child) {
+			if(child.nodeType === 1) {
+				if(hasClass(child, cls)) {
+					out.push(child);
+				}
+				byClass(child, cls, out);
+			}
+		});
+		return out;
+	}
+
+	function opened(text, others, source) {
+		var r = render(text, others);
+		var id = r.idOf(r.widget, source || "{{X}}");
+		r.widget.select(id);
+		r.widget.openOverlay(id, "X");
+		return r;
+	}
 
 	it("shift-enter on a {{...}} line opens the target's awake outline in an overlay inside the host", function() {
 		var r = render("p\n\n{{X}}", [X]);
@@ -128,7 +152,7 @@ describe("outline overlay", function() {
 		expect(r.widget.overlay).toBe(null);
 		expect(r.widget.awake).toBe(true);
 		expect(r.widget.selectedId).toBe(id);
-		expect(r.wiki.tiddlerExists(SEL + "X")).toBe(false);
+		expect(r.wiki.tiddlerExists(OVERLAY_STATE + "selection/X")).toBe(false);
 	});
 
 	it("a write to the target from the overlay keeps the overlay over the re-rendered host", function() {
@@ -185,7 +209,7 @@ describe("outline overlay", function() {
 		r.widget.openOverlay(id, "X");
 		var o = inner(r.widget);
 		o.startEdit(r.idOf(o, "* x1"));
-		r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler("$:/temp/rimir/outline/edit/X"), {text: "typed"}));
+		r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler(OVERLAY_STATE + "edit/X"), {text: "typed"}));
 		// The host sleeps (a click outside it), the x button: refused while editing
 		expect(r.widget.sleep()).toBe(false);
 		expect(r.widget.closeOverlay()).toBe(false);
@@ -194,7 +218,7 @@ describe("outline overlay", function() {
 		r.wiki.addTiddler({title: "T", text: "p"});
 		r.refresh(["T"]);
 		expect(r.widget.overlay).toBe(null);
-		expect(r.wiki.getTiddlerText("$:/temp/rimir/outline/edit/X")).toBe("typed");
+		expect(r.wiki.getTiddlerText(OVERLAY_STATE + "edit/X")).toBe("typed");
 	});
 
 	it("field and index transclusions open in the story, not in an overlay", function() {
@@ -206,6 +230,96 @@ describe("outline overlay", function() {
 		key(r.widget, KEYS.enter, {shift: true});
 		expect(r.widget.overlay).toBeFalsy();
 		expect(opened).toEqual(["X", "X"]);
+	});
+
+	it("the overlay follows its unit when the host text changes before it", function() {
+		var r = opened("p\n\n{{X}}", [X]), element = r.widget.overlay.element;
+		r.wiki.addTiddler({title: "T", text: "new\n\np\n\n{{X}}"});
+		r.refresh(["T"]);
+		expect(r.widget.overlay && r.widget.overlay.element).toBe(element);
+		expect(r.widget.overlay.id).toBe(r.idOf(r.widget, "{{X}}"));
+		expect(r.widget.overlay.start).toBe(8);
+		// A second change still finds it
+		r.wiki.addTiddler({title: "T", text: "{{X}}"});
+		r.refresh(["T"]);
+		expect(r.widget.overlay && r.widget.overlay.id).toBe(r.idOf(r.widget, "{{X}}"));
+	});
+
+	it("the overlay has the ? button; the key overview shows inside the overlay", function() {
+		var r = opened("p\n\n{{X}}", [X]),
+			o = inner(r.widget), element = r.widget.overlay.element;
+		expect(byClass(element, "rr-ol-overlay-bar")[0] && byClass(byClass(element, "rr-ol-overlay-bar")[0], "rr-ol-help-button").length).toBe(1);
+		expect(byClass(element, "rr-ol-help").length).toBe(0);
+		o.toggleHelp(true);
+		r.refresh([o.helpTitle()]);
+		expect(byClass(element, "rr-ol-help").length).toBe(1);
+		// Not the host's overview
+		expect(r.widget.isHelpOpen()).toBe(false);
+	});
+
+	it("the overlay keeps its own selection, edit and help state: a story view of the target is not touched", function() {
+		var r = render("p\n\n{{X}}", [X, {title: SEL + "X", start: "5", index: "1", kind: "item"}]);
+		var id = r.idOf(r.widget, "{{X}}");
+		r.widget.select(id);
+		r.widget.openOverlay(id, "X");
+		var o = inner(r.widget);
+		expect(o.selectionTitle()).toBe(OVERLAY_STATE + "selection/X");
+		expect(o.bufferTitle()).toBe(OVERLAY_STATE + "edit/X");
+		expect(o.helpTitle()).toBe(OVERLAY_STATE + "help/X");
+		// It starts on its first unit; the story's selection of X stays as it was
+		expect(o.selectedId).toBe(0);
+		o.select(r.idOf(o, "* x2"));
+		expect(r.wiki.getTiddler(SEL + "X").fields.start).toBe("5");
+		key(o, KEYS.escape);
+		key(o, KEYS.escape);
+		expect(r.widget.overlay).toBe(null);
+		expect(r.wiki.tiddlerExists(OVERLAY_STATE + "selection/X")).toBe(false);
+		expect(r.wiki.getTiddler(SEL + "X").fields.start).toBe("5");
+	});
+
+	it("one editor per tiddler: a story view of the target does not edit while the overlay does", function() {
+		var r = opened("p\n\n{{X}}", [X]),
+			o = inner(r.widget),
+			parser = r.wiki.parseText("text/vnd.tiddlywiki", "<$outline tiddler=\"X\"><$transclude $tiddler=\"X\" $mode=\"block\"/></$outline>", {parseAsInline: false}),
+			root = r.wiki.makeWidget(parser, {document: $tw.fakeDocument}),
+			container = $tw.fakeDocument.createElement("div");
+		root.render(container, null);
+		var story = findWidgets(root, "outline")[0];
+		story.wake();
+		expect(o.startEdit(r.idOf(o, "* x1"))).toBe(true);
+		expect(story.startEdit(r.idOf(story, "* x2"))).toBe(false);
+		expect(story.editor).toBe(null);
+	});
+
+	it("a refresh of the tiddler attribute closes the overlay without writing the old tiddler's selection", function() {
+		var r = opened("p\n\n{{X}}", [X]);
+		r.wiki.deleteTiddler(SEL + "T");
+		r.widget.computeAttributes = function() { return {tiddler: true}; };
+		r.widget.refreshSelf = function() {};
+		r.widget.refresh({});
+		expect(r.widget.overlay).toBe(null);
+		expect(r.wiki.tiddlerExists(SEL + "T")).toBe(false);
+	});
+
+	it("no overlay of a tiddler on itself or on a tiddler already open in an overlay below it", function() {
+		var r = render("p\n\n{{T}}", []);
+		var id = r.idOf(r.widget, "{{T}}");
+		r.widget.select(id);
+		expect(r.widget.openOverlay(id, "T")).toBe(false);
+		var s = opened("p\n\n{{X}}", [{title: "X", text: "x\n\n{{T}}"}]),
+			o = inner(s.widget);
+		o.select(s.idOf(o, "{{T}}"));
+		expect(o.openOverlay(o.selectedId, "T")).toBe(false);
+		expect(o.overlay).toBeFalsy();
+	});
+
+	it("a target that is not wikitext (and no diagram) opens in the story, not in an empty overlay", function() {
+		var r = render("p\n\n{{J}}", [{title: "J", type: "application/json", text: "{}"}]), opened = [];
+		r.widget.openTarget = function(t) { opened.push(t); };
+		r.widget.select(r.idOf(r.widget, "{{J}}"));
+		key(r.widget, KEYS.enter, {shift: true});
+		expect(r.widget.overlay).toBeFalsy();
+		expect(opened).toEqual(["J"]);
 	});
 
 	it("a copy event that reaches the host while the overlay has the focus copies the overlay's unit", function() {
@@ -301,6 +415,46 @@ describe("outline overlay", function() {
 			s.widget.closeOverlay(true);
 			expect(s.wiki.getTiddlerText("G")).toBe("g1");
 			expect(s.wiki.tiddlerExists(BUF)).toBe(false);
+		});
+
+		it("an outside change of the diagram is not saved over: untouched, the save writes nothing; changed, it refuses", function() {
+			var r = opened("{{G}}\n\np");
+			r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler("G"), {text: "g9"}));
+			r.refresh(["G"]);
+			expect(r.widget.saveOverlay()).toBe(true);
+			expect(r.wiki.getTiddlerText("G")).toBe("g9");
+			expect(r.widget.overlay).toBe(null);
+			// Typed, and changed outside: the save refuses with the conflict notice, the overlay and the typed source stay
+			var s = opened("{{G}}\n\np");
+			s.wiki.addTiddler(new $tw.Tiddler(s.wiki.getTiddler(BUF), {text: "mine"}));
+			s.wiki.addTiddler(new $tw.Tiddler(s.wiki.getTiddler("G"), {text: "g10"}));
+			s.refresh(["G", BUF]);
+			expect(s.widget.saveOverlay()).toBe(false);
+			expect(s.wiki.getTiddlerText("G")).toBe("g10");
+			expect(s.wiki.getTiddlerText(BUF)).toBe("mine");
+			expect(s.widget.overlay).toBeTruthy();
+			expect(byClass(s.widget.overlay.element, "rr-ol-conflict").length).toBe(1);
+		});
+
+		it("the diagram buffer belongs to its view: the overlay outline's is its own; a buffer in use elsewhere is not taken; a lost buffer is not saved", function() {
+			var r = opened("* a {{G}}\n* b");
+			expect(r.widget.overlay.buffer).toBe(BUF);
+			// Another view of T opening the same diagram while this one is open: refused, this source stays
+			r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler(BUF), {text: "mine"}));
+			expect(r.widget.openOverlay.call(Object.assign(Object.create(Object.getPrototypeOf(r.widget)), r.widget, {overlay: null}),
+				r.idOf(r.widget, "* a {{G}}"), "G")).toBe(false);
+			expect(r.wiki.getTiddlerText(BUF)).toBe("mine");
+			// The buffer gone (closed elsewhere): the save writes nothing
+			r.wiki.deleteTiddler(BUF);
+			expect(r.widget.saveOverlay()).toBe(false);
+			expect(r.wiki.getTiddlerText("G")).toBe("g1");
+			// The outline inside an overlay has its own diagram buffer
+			var t = render("p\n\n{{X}}", [TYPE, G, {title: "X", text: "* a {{G}}"}]);
+			t.widget.select(t.idOf(t.widget, "{{X}}"));
+			t.widget.openOverlay(t.idOf(t.widget, "{{X}}"), "X");
+			var o = inner(t.widget);
+			o.openOverlay(t.idOf(o, "* a {{G}}"), "G");
+			expect(o.overlay.buffer).toBe("$:/temp/rimir/outline/overlay/diagram/X");
 		});
 
 		it("a changed diagram source keeps the overlay open against a click outside or the host's sleep", function() {

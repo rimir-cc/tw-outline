@@ -282,6 +282,17 @@ describe("outline widget", function() {
 			expect(r.container.innerHTML).not.toContain("data-ol-diagram");
 		});
 
+		it("a field or index transclusion of a diagram tiddler is not a diagram", function() {
+			var wiki = makeWiki([TYPE, {title: "T", text: "* a {{G!!caption}}\n* b <$transclude $tiddler=\"G\" $field=\"caption\"/>\n* c {{G##k}}"},
+					{title: "G", type: "text/plain", text: "g", caption: "''cap''", k: "x"}]),
+				r = renderOutline(wiki, "T");
+			expect(r.widget.diagrams).toEqual([]);
+			// $field="text" is the diagram itself
+			var r2 = renderOutline(makeWiki([TYPE, {title: "T", text: "* a <$transclude $tiddler=\"G\" $field=\"text\"/>"},
+					{title: "G", type: "text/plain", text: "g"}]), "T");
+			expect(r2.widget.diagrams.length).toBe(1);
+		});
+
 		it("an idle outline marks nothing; sleep removes the marks", function() {
 			var wiki = makeWiki([TYPE, {title: "T", text: "* a {{G}}"}, {title: "G", type: "text/plain", text: "g"}]),
 				r = renderIdle(wiki, "T");
@@ -301,8 +312,20 @@ describe("outline widget", function() {
 				return e.domNodes[0].getAttribute("data-ol-only-transclusion") || "";
 			});
 		expect(marks).toEqual(["yes", "yes", "yes", "", ""]);
+		// A quoted title with ">" in it
+		var r2 = renderOutline(makeWiki([{title: "T", text: "* <$transclude $tiddler=\"a>b\"/>\n* <$transclude $tiddler='c>d' $mode=\"block\"/>"},
+				{title: "a>b", text: "x"}, {title: "c>d", text: "y"}]), "T");
+		expect(r2.widget.units.filter(function(e) { return e.unit.kind === "item"; }).map(function(e) {
+			return e.domNodes[0].getAttribute("data-ol-only-transclusion") || "";
+		})).toEqual(["yes", "yes"]);
 		r.widget.sleep();
 		expect(r.container.innerHTML).not.toContain("data-ol-only-transclusion");
+	});
+
+	it("new tiddler names keep a host title with $ in it as it is", function() {
+		var r = renderOutline(makeWiki([{title: "A$&B$'", text: "a"}]), "A$&B$'");
+		expect(r.widget.newTiddlerTitle("externalize")).toBe("A$&B$'/parts/part1");
+		expect(r.widget.newTiddlerTitle("diagram", {type: "x$&"})).toBe("A$&B$'/graphs/x$&1");
 	});
 
 	it("renders empty tiddler", function() {
@@ -579,6 +602,47 @@ describe("outline widget", function() {
 		it("an idle empty tiddler shows no hint when the outline is read-only", function() {
 			var r = renderIdle(makeWiki([{title: "T", text: ""}, {title: "$:/status/IsReadOnly", text: "yes"}]), "T");
 			expect(r.widget.emptyHint).toBe(null);
+		});
+
+		it("Ctrl-Click on a form control (input, select, textarea, label) does not wake and leaves the control alone", function() {
+			var r = renderIdle(makeWiki([{title: "T", text: "a <input type=\"checkbox\"/> <select><option>o</option></select> <label>l</label> <textarea/>"}]), "T");
+			["input", "select", "label", "textarea"].forEach(function(tag) {
+				var node = elements(r.container).filter(function(el) { return el.tag === tag; })[0];
+				var ev = click(r, node, {ctrl: true});
+				expect(tag + ":" + ev.prevented).toBe(tag + ":false");
+			});
+			expect(r.widget.awake).toBe(false);
+		});
+
+		it("nested outlines: one Ctrl-Click wakes only the inner one", function() {
+			var wiki = makeWiki([{title: "A", text: "outer"}, {title: "B", text: "inner"}]),
+				r = render(wiki, "<$outline tiddler=\"A\">\n\n<$transclude $tiddler=\"A\" $mode=\"block\"/>\n\n<$outline tiddler=\"B\">\n\n<$transclude $tiddler=\"B\" $mode=\"block\"/>\n\n</$outline>\n\n</$outline>"),
+				outer = findWidget(r.root, "outline"),
+				inner = findWidget(outer.children[0], "outline") || findWidget(outer.children[1] || outer, "outline"),
+				p = elements(inner.domNode).filter(function(el) { return el.tag === "p"; })[0],
+				ev = {target: p, ctrlKey: true, metaKey: false, defaultPrevented: false,
+					preventDefault: function() { this.defaultPrevented = true; }, stopPropagation: function() {}};
+			expect(inner).not.toBe(outer);
+			// The click bubbles: the inner outline's handler first, then the outer one's
+			inner.handleClick(ev);
+			outer.handleClick(ev);
+			expect(inner.awake).toBe(true);
+			expect(outer.awake).toBe(false);
+		});
+
+		it("a changed tiddler attribute stops the old document listener", function() {
+			var r = renderIdle(makeWiki([{title: "T", text: "a"}]), "T"),
+				calls = [];
+			r.widget.wake();
+			r.widget.outsideListener = function() {};
+			r.widget.document = {removeEventListener: function(type) { calls.push(type); }, createElement: $tw.fakeDocument.createElement.bind($tw.fakeDocument),
+				createTextNode: $tw.fakeDocument.createTextNode.bind($tw.fakeDocument)};
+			r.widget.attributes.tiddler = "U";
+			r.widget.computeAttributes = function() { return {tiddler: true}; };
+			r.widget.refreshSelf = function() {};
+			r.widget.refresh({});
+			expect(calls).toEqual(["mousedown"]);
+			expect(r.widget.outsideListener).toBe(null);
 		});
 
 		it("a new widget wakes itself when the selection or edit buffer tiddler exists", function() {

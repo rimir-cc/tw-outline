@@ -118,7 +118,7 @@ and opens again for the picked type at the same place; Escape opens it again as 
 */
 methods.retypeMenu = function() {
 	var ed = this.editor,
-		retype = {id: ed.id, where: ed.where, blockType: ed.blockType},
+		retype = {id: ed.id, where: ed.where, blockType: ed.blockType, depth: ed.depth},
 		onItem = ed.id !== -1 && this.units[ed.id] && this.units[ed.id].unit.kind === "item" && ed.where !== "end";
 	this.closeEditor(true);
 	this.closeMenu();
@@ -280,7 +280,7 @@ methods.runMenuEntry = function(index) {
 	} else if(entry.action === "edit-target") {
 		this.openOverlay(id, entry.title);
 	} else if(menu.retype) {
-		this.startEdit(menu.retype.id, {isNew: true, blockType: entry.type, where: menu.retype.where});
+		this.startEdit(menu.retype.id, {isNew: true, blockType: entry.type, where: menu.retype.where, depth: menu.retype.depth});
 	} else if(reedit) {
 		this.operate("convert", entry.type);
 		this.editAgain(reedit.caret);
@@ -311,7 +311,7 @@ methods.handleMenuKeydown = function(event) {
 				retype = menu.retype;
 			this.closeMenu();
 			if(retype) {
-				this.startEdit(retype.id, {isNew: true, blockType: retype.blockType, where: retype.where});
+				this.startEdit(retype.id, {isNew: true, blockType: retype.blockType, where: retype.where, depth: retype.depth});
 			} else if(reedit) {
 				this.editAgain(reedit.caret);
 			}

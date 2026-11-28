@@ -246,7 +246,7 @@ exports.findUnit = function(model, start, kind, accept) {
 Post-operation guard: true when `newText` has the units a structural operation `name` on unit `id` of model
 `before` must leave. Moves keep the unit count and the kinds and levels (as a multiset: the order changes).
 Indent/promote keep the unit count and order; the units of the operated subtree (of the unit's kind) change
-their level by exactly +1/-1, all others keep it. Delete, merge and split remove exactly the units
+their level by exactly +1/-1, all others keep it. Delete, merge, split and externalize remove exactly the units
 result.removed (ids) and add exactly result.added ({kind, level}), keeping all others with their kinds and levels
 (`result`: the adapter's result). Anything else is refused by the caller (no write).
 */
@@ -260,7 +260,7 @@ exports.checkOp = function(wiki, before, id, name, newText, title, result) {
 	function signature(units) {
 		return units.map(function(x) { return x.kind + ":" + x.level; }).sort().join(",");
 	}
-	if(name === "deleteUnit" || name === "merge" || name === "split") {
+	if(name === "deleteUnit" || name === "merge" || name === "split" || name === "externalize") {
 		var removed = (result && result.removed) || [],
 			added = (result && result.added) || [];
 		return !!u && !!result && (removed.length || added.length) > 0 && signature(after.units) ===

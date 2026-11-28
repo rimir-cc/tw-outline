@@ -1,0 +1,12 @@
+title: $:/plugins/rimir/outline/ui/help-toggle
+description: The ? button: toggles the key overview of an outline (variable ol-help: $:/temp/rimir/outline/help/<title>, or the overlay's own). Used by ui/help-bar and ui/overlay-bar.
+
+\whitespace trim
+<$button class="tc-btn-invisible rr-ol-help-button" tooltip="Keys (?)" aria-label="Keys">
+<%if [<ol-help>get[text]match[yes]] %>
+<$action-deletetiddler $tiddler=<<ol-help>>/>
+<%else%>
+<$action-setfield $tiddler=<<ol-help>> text="yes"/>
+<%endif%>
+?
+</$button>

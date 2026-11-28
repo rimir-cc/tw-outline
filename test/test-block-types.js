@@ -75,9 +75,20 @@ describe("outline block types", function() {
 			{title: "T/b", tags: TAG, name: "b", caption: "B", behaviour: "nope"},
 			{title: "T/c", tags: TAG, name: "c", caption: "C", behaviour: "fenced", open: "<<<"},
 			{title: "T/d", tags: TAG, caption: "D", behaviour: "paragraph"},
-			{title: "T/e", tags: TAG, name: "e", caption: "E", behaviour: "typed"}
+			{title: "T/e", tags: TAG, name: "e", caption: "E", behaviour: "typed"},
+			// One marker character only: the level comes from repeating it
+			{title: "T/f", tags: TAG, name: "f", caption: "F", behaviour: "item", marker: "**"},
+			{title: "T/g", tags: TAG, name: "g", caption: "G", behaviour: "item", marker: "*#"}
 		]);
 		expect(names(blockTypes.getBlockTypes(wiki))).toEqual(["paragraph", "heading1", "heading2", "heading3", "bulleted", "numbered", "quote", "quote-block", "code"]);
+	});
+
+	it("finds a type by name and by content type in a list of types", function() {
+		var types = blockTypes.getBlockTypes(pluginWiki([{title: "T/x", tags: TAG, name: "x", caption: "X", behaviour: "typed", "content-type": "text/x"}]));
+		expect(blockTypes.byName(types, "x").caption).toBe("X");
+		expect(blockTypes.byName(types, "nope")).toBe(null);
+		expect(blockTypes.byContentType(types, "text/x").name).toBe("x");
+		expect(blockTypes.byContentType(types, "text/vnd.tiddlywiki")).toBe(null);
 	});
 
 	it("follows changes of the type tiddlers", function() {

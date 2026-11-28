@@ -1,5 +1,10 @@
 title: $:/plugins/rimir/outline/ui/overlay
 
 \whitespace trim
+<$let ol-help={{{ [<rr-ol-overlay-target>addprefix[$:/temp/rimir/outline/overlay/help/]] }}}>
 <$transclude $tiddler="$:/plugins/rimir/outline/ui/overlay-bar"/>
+<div class="rr-ol-frame">
+<div class="rr-ol-help-bar"><$transclude $tiddler="$:/plugins/rimir/outline/ui/help-panel"/></div>
 <$outline tiddler=<<rr-ol-overlay-target>>><$transclude $tiddler=<<rr-ol-overlay-target>> $mode="block"/></$outline>
+</div>
+</$let>

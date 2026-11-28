@@ -274,6 +274,31 @@ describe("outline edit", function() {
 			expect(nested.source).toBe("# n1");
 		});
 
+		it("sibling sub-items of different levels (skipped levels) keep their relative markers", function() {
+			var r = ext("* a\n*** x\n** y\n* b", ["*** x", "** y"]);
+			expect(r.text).toBe("* a <$transclude $tiddler=\"X\" $mode=\"block\"/>\n* b");
+			expect(r.source).toBe("** x\n* y");
+		});
+
+		it("top-level items whose first one is deeper: a {{...}} line, the source as it is", function() {
+			var r = ext("*** x\n* y\n\np", ["*** x", "* y"]);
+			expect(r.text).toBe("{{X}}\n\np");
+			expect(r.source).toBe("*** x\n* y");
+		});
+
+		it("every result passes the model guard (removed and added units)", function() {
+			[["a\n\nb\n\nc", ["b"]], ["p\n\n! H\n\nx\n\n!! S\n\ny\n\n! I", ["! H"]],
+				["p\n\n* a\n* b\n** b1\n* c\n* d", ["* b", "* c"]], ["p\n\n* a\n* b\n* c", ["* a", "* b"]],
+				["p\n\n* a\n* b", ["* a", "* b"]], ["* a\n** a1\n*** x\n** a2\n** a3\n* b", ["** a1", "** a2"]],
+				["* a\n** a1\n** a2\n* b", ["** a1", "** a2"]], ["* a\n*** x\n** y\n* b", ["*** x", "** y"]],
+				["<div>\n\nq\n\n</div>", ["q"]]].forEach(function(c) {
+				var m = build(c[0]),
+					ids = c[1].map(function(src) { return idOf(m, src); }),
+					r = fmt.externalize(c[0], m, ids, "X");
+				expect(c[0] + " -> " + model.checkOp($tw.wiki, m, ids[0], "externalize", r.text, "T", r)).toBe(c[0] + " -> true");
+			});
+		});
+
 		it("not for sub-items that do not start at the parent's first one, nor for transclusions", function() {
 			var m = build("* a\n** a1\n** a2\n\n{{T}}");
 			expect(fmt.canExternalize(m, [idOf(m, "** a2")])).toBe(false);

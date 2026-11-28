@@ -96,7 +96,7 @@ methods.writeClip = function(event) {
 	event.clipboardData.setData("text/plain", source);
 	event.clipboardData.setData("text/html", this.clipHtml(source));
 	event.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
-	this.flashUnit(this.selectedId);
+	this.flashUnits(this.rangeIds());
 	return true;
 };
 
@@ -123,19 +123,20 @@ methods.handleCopy = function(event) {
 	}
 };
 
-// A short highlight of unit `id` with its subtree (a heading: its whole section; CSS class, removed after FLASH_MS)
-methods.flashUnit = function(id) {
-	var u = this.model && this.model.units[id],
+// A short highlight of units `ids` with their subtrees (a heading: its whole section; CSS class, removed after FLASH_MS)
+methods.flashUnits = function(ids) {
+	var model = this.model,
+		spans = ids.map(function(id) { return model && model.units[id]; }).filter(Boolean),
 		nodes = [];
 	$tw.utils.each(this.units, function(entry) {
 		var x = entry.unit;
-		if(u && x.start >= u.start && x.start < u.subtreeEnd) {
+		if(spans.some(function(u) { return x.start >= u.start && x.start < u.subtreeEnd; })) {
 			nodes.push.apply(nodes, entry.domNodes);
 		}
 	});
 	// Nodes inside another flashed node (sub-items in their item) get it from there
 	nodes = nodes.filter(function(node) {
-		return !nodes.some(function(other) { return other !== node && other.contains(node); });
+		return !nodes.some(function(other) { return other !== node && dom.isInside(node, other); });
 	});
 	$tw.utils.each(nodes, function(node) {
 		dom.setClass(node, COPIED_CLASS, true);
@@ -179,7 +180,7 @@ methods.readClip = function(event, adapter) {
 	return clip;
 };
 
-// Paste after the selected unit, or at the end of a tiddler without units
+// Paste after the selected unit (a range: after its last unit), or at the end of a tiddler without units
 methods.handlePaste = function(event) {
 	var w = this.clipboardOutline(event, true);
 	if(w && w !== this) {
@@ -201,7 +202,8 @@ methods.handlePaste = function(event) {
 	if(!tiddler) {
 		return;
 	}
-	var id = this.hasSelectable() ? this.selectedId : -1,
+	var ids = this.rangeIds(),
+		id = this.hasSelectable() && ids.length ? ids[ids.length - 1] : -1,
 		result = adapter.paste(tiddler.fields.text || "", this.model, id, clip, clip.model);
 	if(result) {
 		this.writeText(tiddler, result.text);

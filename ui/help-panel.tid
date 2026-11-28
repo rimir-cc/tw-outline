@@ -1,0 +1,13 @@
+title: $:/plugins/rimir/outline/ui/help-panel
+description: The key overview of an outline while its ol-help tiddler is yes. Used by ui/help-bar and ui/overlay.
+
+\whitespace trim
+<%if [<ol-help>get[text]match[yes]] %>
+<div class="rr-ol-help">
+<$button class="tc-btn-invisible rr-ol-help-close" tooltip="Close (Escape)" aria-label="Close">
+<$action-deletetiddler $tiddler=<<ol-help>>/>
+{{$:/core/images/close-button}}
+</$button>
+<$transclude $tiddler="$:/plugins/rimir/outline/ui/keys-table" $mode="block"/>
+</div>
+<%endif%>
