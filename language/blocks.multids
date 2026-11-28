@@ -3,6 +3,7 @@ title: $:/plugins/rimir/outline/language/block/
 group-insert: Insert after
 group-insert-before: Insert before
 empty-hint: Empty. Enter writes a first paragraph, Alt-Enter offers headings, lists and other blocks.
+empty-idle-hint: Empty. Ctrl-Click here to start writing.
 group-convert: Turn into
 group-add: Add to this item
 group-more: More

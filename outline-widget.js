@@ -39,6 +39,7 @@ var ONLY_TRANSCLUSION = /^\s*(?:\{\{[^{}]+\}\}|<\$transclude\b[^>]*\/>)\s*$/,
 	AWAKE_CLASS = "rr-ol-awake",
 	MARKER_TIDDLER = "$:/plugins/rimir/outline/ui/transclusion-marker",
 	EMPTY_HINT = "$:/plugins/rimir/outline/language/block/empty-hint",
+	EMPTY_IDLE_HINT = "$:/plugins/rimir/outline/language/block/empty-idle-hint",
 	LIST_TAGS = {ul: true, ol: true, dl: true, blockquote: true},
 	// Kinds whose widgets may contain further units
 	DESCEND_KINDS = {list: true, item: true, container: true},
@@ -89,6 +90,8 @@ OutlineWidget.prototype.render = function(parent, nextSibling) {
 	// Idle until woken (Ctrl-Click), unless this tiddler is being worked on (a re-render, another view)
 	if(this.wakesItself()) {
 		this.wake();
+	} else {
+		this.showEmptyHint();
 	}
 };
 
@@ -249,6 +252,8 @@ OutlineWidget.prototype.refresh = function(changedTiddlers) {
 		// Another view of this tiddler started working on it (selection, edit): this one wakes too
 		if((changedTiddlers[this.selectionTitle()] || changedTiddlers[this.bufferTitle()]) && this.wakesItself()) {
 			this.wake();
+		} else if(refreshed || changedTiddlers[this.tiddlerTitle]) {
+			this.showEmptyHint();
 		}
 		return refreshed;
 	}
@@ -329,10 +334,7 @@ Rebuild the model (when the text changed), match units to widgets, stamp the DOM
 add the transclusion markers. Fills this.model and this.units.
 */
 OutlineWidget.prototype.mapUnits = function() {
-	var text = this.wiki.getTiddlerText(this.tiddlerTitle, "");
-	if(!this.model || this.model.text !== text) {
-		this.model = buildModel(this.wiki, text, this.tiddlerTitle);
-	}
+	this.updateModel();
 	this.clearStamps();
 	var units = this.model.units,
 		domNodes = this.matchUnits(),
@@ -350,23 +352,37 @@ OutlineWidget.prototype.mapUnits = function() {
 	this.reattachEditor();
 };
 
+// Rebuild this.model when the tiddler text changed
+OutlineWidget.prototype.updateModel = function() {
+	var text = this.wiki.getTiddlerText(this.tiddlerTitle, "");
+	if(!this.model || this.model.text !== text) {
+		this.model = buildModel(this.wiki, text, this.tiddlerTitle);
+	}
+	return this.model;
+};
+
 /*
-A tiddler without units (empty, or only whitespace and comments) has nothing to select: a hint says that Enter writes
-a first paragraph and Alt-Enter offers the block types. Not part of the body's widget tree; hidden while editing.
+A tiddler without units (empty, or only whitespace and comments) has nothing to select. Awake, a hint says that Enter
+writes a first paragraph and Alt-Enter offers the block types. Idle, a hint says to Ctrl-Click it: without it the
+outline has no height and nothing to click. Not part of the body's widget tree; hidden while editing.
 */
 OutlineWidget.prototype.showEmptyHint = function() {
-	var show = this.awake && !this.hasSelectable() && !this.isReadOnly() && !!this.getAdapter();
-	if(show && !this.emptyHint) {
-		this.emptyHint = this.document.createElement("div");
-		this.emptyHint.className = "rr-ol-empty";
-		this.emptyHint.appendChild(this.document.createTextNode(this.wiki.getTiddlerText(EMPTY_HINT, "")));
-		this.domNode.appendChild(this.emptyHint);
-	} else if(!show && this.emptyHint) {
+	var show = !this.isReadOnly() && !!this.getAdapter() &&
+			(this.awake ? !this.hasSelectable() : this.updateModel().units.length === 0),
+		text = show ? this.wiki.getTiddlerText(this.awake ? EMPTY_HINT : EMPTY_IDLE_HINT, "") : null;
+	if(this.emptyHint && this.emptyHintText !== text) {
 		if(this.emptyHint.parentNode) {
 			this.emptyHint.parentNode.removeChild(this.emptyHint);
 		}
 		this.emptyHint = null;
 	}
+	if(show && !this.emptyHint) {
+		this.emptyHint = this.document.createElement("div");
+		this.emptyHint.className = "rr-ol-empty";
+		this.emptyHint.appendChild(this.document.createTextNode(text));
+		this.domNode.appendChild(this.emptyHint);
+	}
+	this.emptyHintText = this.emptyHint ? text : null;
 };
 
 // Remove stamps and markers of the previous mapping (DOM nodes that were not re-rendered keep them otherwise)

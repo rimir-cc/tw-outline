@@ -139,7 +139,7 @@ In the editor, caret inside a list item's text (not at its start or end, nothing
 
 !! Empty tiddler
 
-A tiddler without units (empty, or only whitespace and comments) shows a hint. Enter (or Ctrl-Enter) opens the editor for a first paragraph, Alt-Enter the block menu with the insert types only; the block goes at the end of the text.
+A tiddler without units (empty, or only whitespace and comments) shows a hint. While idle it says to Ctrl-Click it: the hint is the click target, since the outline has no height otherwise. Once awake, Enter (or Ctrl-Enter) opens the editor for a first paragraph, Alt-Enter the block menu with the insert types only; the block goes at the end of the text.
 
 !! New unit (Enter)
 

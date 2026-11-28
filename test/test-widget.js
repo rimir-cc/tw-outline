@@ -549,6 +549,38 @@ describe("outline widget", function() {
 			expect(r.widget.awake).toBe(false);
 		});
 
+		it("an idle empty tiddler shows a hint to Ctrl-Click; the click wakes it and the hint turns into the awake one", function() {
+			var idleText = $tw.wiki.getTiddlerText("$:/plugins/rimir/outline/language/block/empty-idle-hint"),
+				awakeText = $tw.wiki.getTiddlerText("$:/plugins/rimir/outline/language/block/empty-hint");
+			expect(idleText).toContain("Ctrl-Click");
+			var wiki = makeWiki([{title: "T", text: ""},
+					{title: "$:/plugins/rimir/outline/language/block/empty-idle-hint", text: idleText},
+					{title: "$:/plugins/rimir/outline/language/block/empty-hint", text: awakeText}]),
+				r = renderIdle(wiki, "T"),
+				hint = r.widget.emptyHint;
+			expect(hint).not.toBe(null);
+			expect(r.widget.emptyHintText).toBe(idleText);
+			var ev = click(r, hint, {ctrl: true});
+			expect(ev.prevented).toBe(true);
+			expect(r.widget.awake).toBe(true);
+			expect(r.widget.emptyHintText).toBe(awakeText);
+			r.widget.sleep();
+			expect(r.widget.emptyHintText).toBe(idleText);
+			// Pragma or comment only: no units either; a tiddler with content has no idle hint
+			expect(renderIdle(makeWiki([{title: "T", text: "<!-- c -->"}]), "T").widget.emptyHint).not.toBe(null);
+			expect(renderIdle(makeWiki([{title: "T", text: "a"}]), "T").widget.emptyHint).toBe(null);
+			// Another view fills it: the idle hint goes
+			wiki.addTiddler({title: "T", text: "now"});
+			r.widget.sleep();
+			r.root.refresh({T: {modified: true}});
+			expect(r.widget.emptyHint).toBe(null);
+		});
+
+		it("an idle empty tiddler shows no hint when the outline is read-only", function() {
+			var r = renderIdle(makeWiki([{title: "T", text: ""}, {title: "$:/status/IsReadOnly", text: "yes"}]), "T");
+			expect(r.widget.emptyHint).toBe(null);
+		});
+
 		it("a new widget wakes itself when the selection or edit buffer tiddler exists", function() {
 			var r = renderIdle(makeWiki([{title: "T", text: "a\n\nb"}, {title: SEL, start: "3", index: "1", kind: "block"}]), "T");
 			expect(r.widget.awake).toBe(true);
