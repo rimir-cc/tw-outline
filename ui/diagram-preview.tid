@@ -1,0 +1,7 @@
+title: $:/plugins/rimir/outline/ui/diagram-preview
+description: Live preview of a diagram's code field: the code rendered as the block type's content type. Variables: rr-ol-diagram-buffer (the tiddler the code is edited in), rr-ol-diagram-type (the block type's name). Used by ui/editor ($$$ blocks, new diagrams) and ui/overlay-diagram.
+
+\whitespace trim
+<$let rr-ol-diagram-code={{{ [<rr-ol-diagram-buffer>get[text]] }}} rr-ol-diagram-content-type={{{ [all[shadows+tiddlers]tag[$:/tags/rimir/outline/BlockType]!is[draft]field:name<rr-ol-diagram-type>get[content-type]] }}}>
+<div class="rr-ol-diagram-preview"><$transclude $variable="rr-ol-diagram-code" $type=<<rr-ol-diagram-content-type>> $mode="block"/></div>
+</$let>

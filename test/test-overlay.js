@@ -16,7 +16,7 @@ describe("outline overlay", function() {
 
 	function pluginTiddlers() {
 		return $tw.wiki.filterTiddlers("[all[shadows+tiddlers]prefix[$:/config/shortcuts/outline-]] " +
-			"[[$:/plugins/rimir/outline/ui/editor]] [[$:/plugins/rimir/outline/ui/overlay]] [[$:/plugins/rimir/outline/ui/overlay-diagram]] [[$:/plugins/rimir/outline/ui/overlay-bar]] [[$:/plugins/rimir/outline/ui/diagram-tools]] " +
+			"[[$:/plugins/rimir/outline/ui/editor]] [[$:/plugins/rimir/outline/ui/overlay]] [[$:/plugins/rimir/outline/ui/overlay-diagram]] [[$:/plugins/rimir/outline/ui/overlay-bar]] [[$:/plugins/rimir/outline/ui/diagram-tools]] [[$:/plugins/rimir/outline/ui/diagram-preview]] " +
 			"[[$:/plugins/rimir/outline/ui/help-toggle]] [[$:/plugins/rimir/outline/ui/help-panel]] [[$:/plugins/rimir/outline/ui/keys-table]] " +
 			"[all[shadows+tiddlers]tag[$:/tags/rimir/outline/BlockType]prefix[$:/plugins/rimir/outline/]] [[$:/tags/rimir/outline/BlockType]]").map(function(title) {
 			return $tw.wiki.getTiddler(title).fields;

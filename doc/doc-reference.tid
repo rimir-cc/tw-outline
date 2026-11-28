@@ -207,6 +207,8 @@ The block menu, Turn into and the badges of new blocks follow the tiddlers tagge
 
 ''Examples'' for a typed type are tiddlers tagged `$:/tags/rimir/outline/Snippet` with `for: <type name>`, a `caption` and the source as text, in tag order. The code field of a diagram (its overlay, a new diagram, a `$$$` block in the editor) offers them under //Examples//: picking one replaces the code (only the field and its preview; nothing is saved until Ctrl-Enter). Plugins ship their examples this way; your own (a usual style, a template graph) are ordinary tiddlers with the tag.
 
+Every code field of a diagram (its overlay, a new diagram from //Add to this item//, a `$$$` block in the editor) shows a live preview below it: the code as typed, rendered as the type's `content-type` (`ui/diagram-preview`). Nothing is written until Ctrl-Enter.
+
 Overriding a built-in type's `badge` changes only its new-block editor field; units on the page keep their badge from the rendered element.
 
 !! Add to this item and diagram editing

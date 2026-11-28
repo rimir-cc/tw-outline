@@ -1,5 +1,5 @@
 title: $:/plugins/rimir/outline/ui/editor
-description: In-place editor of the $outline widget. Compact (one-line textarea that grows, no toolbar) unless $:/config/rimir/outline/full-editor is yes (full text editor with toolbar). Variables: outline-edit-tiddler (the buffer), outline-edit-focus (yes/no: focus on render), len (buffer text length at start, caret goes to the end), outline-edit-placeholder (type of a new block, or empty), outline-diagram-type (a diagram's block type: examples and docs link above the field)
+description: In-place editor of the $outline widget. Compact (one-line textarea that grows, no toolbar) unless $:/config/rimir/outline/full-editor is yes (full text editor with toolbar). Variables: outline-edit-tiddler (the buffer), outline-edit-focus (yes/no: focus on render), len (buffer text length at start, caret goes to the end), outline-edit-placeholder (type of a new block, or empty), outline-diagram-type (a diagram's block type: examples and docs link above the field, a live preview below it)
 
 \function config-visibility-title() [[$:/config/EditorToolbarButtons/Visibility/]addsuffix<currentTiddler>]
 \whitespace trim
@@ -10,4 +10,5 @@ description: In-place editor of the $outline widget. Compact (one-line textarea 
 <%else%>
 <$edit tiddler=<<outline-edit-tiddler>> tag="textarea" class="rr-ol-editor rr-ol-editor-compact" rows="1" focus=<<outline-edit-focus>> autoHeight="yes" minHeight="1em" focusSelectFromStart=<<len>> focusSelectFromEnd="0" placeholder=<<outline-edit-placeholder>> cancelPopups="yes"/>
 <%endif%>
+<$list filter="[<outline-diagram-type>!is[blank]]" variable="_"><$let rr-ol-diagram-buffer=<<outline-edit-tiddler>> rr-ol-diagram-type=<<outline-diagram-type>>><$transclude $tiddler="$:/plugins/rimir/outline/ui/diagram-preview"/></$let></$list>
 </$set>

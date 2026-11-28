@@ -83,7 +83,7 @@ tags: $:/tags/Stylesheet
 	white-space: nowrap;
 }
 
-/* A diagram's overlay: its source above, a live preview below */
+/* A diagram's code field: its source above, a live preview below (ui/diagram-preview) */
 .rr-ol-overlay-code {
 	display: block;
 	width: 100%;
@@ -92,7 +92,8 @@ tags: $:/tags/Stylesheet
 	font-size: 0.9em;
 }
 
-.rr-ol-overlay-preview {
+/* (also below the editor's code field of a $$$ block or a new diagram) */
+.rr-ol-diagram-preview {
 	margin-top: 0.4em;
 	padding-top: 0.4em;
 	border-top: 1px dashed <<colour tiddler-border>>;
