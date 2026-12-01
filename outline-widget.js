@@ -225,6 +225,7 @@ OutlineWidget.prototype.execute = function() {
 	this.rangeAnchor = -1;
 	this.selectedNodes = [];
 	this.selectionBox = null;
+	this.carryBand = null;
 	this.menu = null;
 	this.editor = null;
 	this.pendingContinue = null;

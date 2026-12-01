@@ -129,16 +129,33 @@ tags: $:/tags/Stylesheet
 	pointer-events: none;
 }
 
+/* What the selection takes along (a heading's section, sub-items): one light band from the first selected unit to
+   the end of what goes along (drawCarryBand). Over the content, so only a faint tint */
+.rr-ol-carry-band {
+	position: absolute;
+	pointer-events: none;
+	border-radius: 3px;
+	background: color-mix(in srgb, <<colour primary>> 9%, transparent);
+}
+
 /* An open editor marks the place itself */
 .rr-ol-is-editing .rr-ol-selected,
 .rr-ol-is-editing .rr-ol-selbox {
 	outline: none;
 }
 
+.rr-ol-is-editing .rr-ol-carry-band {
+	display: none;
+}
+
 /* Another view of the same tiddler shows the selection without keyboard focus */
 .rr-ol:not(:focus-within) .rr-ol-selected,
 .rr-ol:not(:focus-within) .rr-ol-selbox {
 	outline-color: <<colour muted-foreground>>;
+}
+
+.rr-ol:not(:focus-within) .rr-ol-carry-band {
+	background: color-mix(in srgb, <<colour muted-foreground>> 7%, transparent);
 }
 
 .rr-ol-editing {

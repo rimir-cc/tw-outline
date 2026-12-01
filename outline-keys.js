@@ -11,7 +11,9 @@ Selection state: $:/temp/rimir/outline/selection/<title> with fields start, inde
 overlay: under $:/temp/rimir/outline/overlay/, see stateTitle).
 After a re-render the unit with the saved start is selected again (same kind preferred, because a list
 and its first item share a start). Otherwise the saved index, clamped. Units without DOM nodes cannot
-be selected. A list item with sub-items is framed around its own lines only (drawSelectionBox).
+be selected. A list item with sub-items is framed around its own lines only (drawSelectionBox). What the selection
+takes along (a heading's section, sub-items) is tinted by one band from the first selected unit to the end of it
+(drawCarryBand).
 
 Key overview: toggleHelp sets/deletes helpTitle() ($:/temp/rimir/outline/help/<title>, or the overlay's own); ui/body
 and ui/overlay show ui/keys-table while it is "yes". Escape closes it before it clears the selection.
@@ -41,6 +43,7 @@ var SELECTION_PREFIX = "$:/temp/rimir/outline/selection/",
 	SELECTED_CLASS = "rr-ol-selected",
 	OWN_CLASS = "rr-ol-selected-own",
 	BOX_CLASS = "rr-ol-selbox",
+	BAND_CLASS = "rr-ol-carry-band",
 	NESTED_TAGS = {UL: true, OL: true, DL: true, BLOCKQUOTE: true};
 
 /*
@@ -138,6 +141,97 @@ methods.rangeIds = function() {
 		return [id];
 	}
 	return sibs.slice(Math.min(a, b), Math.max(a, b) + 1);
+};
+
+// Ids of the mapped units the selection takes along: in the subtree of a selected unit (a heading's section, a list
+// item's sub-items), not selected themselves; in document order
+methods.carriedIds = function() {
+	var model = this.model,
+		units = this.units,
+		selected = this.rangeIds(),
+		around = {},
+		result = [];
+	if(!model || !selected.length) {
+		return result;
+	}
+	// The units around a selected one (its list, which starts where its first item starts) do not go along
+	selected.forEach(function(id) {
+		for(var p = model.units[id].parent; p !== -1; p = model.units[p].parent) {
+			around[p] = true;
+		}
+	});
+	model.units.forEach(function(u) {
+		if(selected.indexOf(u.id) !== -1 || around[u.id] || !units[u.id] || !units[u.id].domNodes.length) {
+			return;
+		}
+		for(var i = 0; i < selected.length; i++) {
+			var s = model.units[selected[i]];
+			if(u.start >= s.start && u.start < s.subtreeEnd && u.id !== s.id) {
+				result.push(u.id);
+				return;
+			}
+		}
+	});
+	return result;
+};
+
+/*
+The band behind a selection that takes something along: one box over the full width of the outline, from the top of
+the first selected unit to the bottom of the last unit going along. Hidden when nothing goes along. Needs layout
+(getBoundingClientRect); elsewhere nothing is drawn.
+*/
+methods.drawCarryBand = function() {
+	var band = this.carryBand,
+		root = this.domNode,
+		units = this.units,
+		carried = this.carriedIds(),
+		nodes = [];
+	if(!carried.length || !root.getBoundingClientRect) {
+		if(band) {
+			band.style.display = "none";
+		}
+		return;
+	}
+	this.rangeIds().concat(carried).forEach(function(id) {
+		nodes = nodes.concat(units[id].domNodes);
+	});
+	var top = Infinity,
+		bottom = -Infinity;
+	nodes.forEach(function(node) {
+		if(node.getBoundingClientRect) {
+			var r = node.getBoundingClientRect();
+			if(r.height) {
+				top = Math.min(top, r.top);
+				bottom = Math.max(bottom, r.bottom);
+			}
+		}
+	});
+	if(top === Infinity) {
+		if(band) {
+			band.style.display = "none";
+		}
+		return;
+	}
+	if(!band) {
+		band = this.carryBand = this.document.createElement("div");
+		band.className = BAND_CLASS;
+	}
+	if(band.parentNode !== root) {
+		root.appendChild(band);
+	}
+	// Over the outline's content width (not its padding, where the type badges sit), a little beyond the units like
+	// the frames' outline offset
+	var rootBox = root.getBoundingClientRect(),
+		view = this.document.defaultView,
+		style = view && view.getComputedStyle ? view.getComputedStyle(root) : null,
+		padLeft = style ? parseFloat(style.paddingLeft) || 0 : 0,
+		padRight = style ? parseFloat(style.paddingRight) || 0 : 0,
+		pad = 3;
+	band.style.display = "";
+	band.style.top = (top - rootBox.top - pad) + "px";
+	band.style.height = (bottom - top + 2 * pad) + "px";
+	band.style.left = (padLeft - pad) + "px";
+	band.style.width = (rootBox.width - padLeft - padRight + 2 * pad) + "px";
 };
 
 // Select the siblings from `anchor` to `focus` (focus is the selected unit); a single unit when they are the same
@@ -279,6 +373,7 @@ element contains its sub-items). Moves still take the sub-items along. Called af
 when the outline container resizes. Needs a real DOM (ranges, layout); elsewhere the item keeps its plain frame.
 */
 methods.drawSelectionBox = function() {
+	this.drawCarryBand();
 	var nodes = this.selectedNodes || [],
 		doc = this.document,
 		box = this.selectionBox,

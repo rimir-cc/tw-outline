@@ -666,6 +666,32 @@ describe("outline selection and keys", function() {
 			}).length;
 		}
 
+		it("carriedIds: what goes along with the selection (a heading's section, sub-items), nothing for a plain block", function() {
+			function carried(r) {
+				var m = r.widget.model;
+				return r.widget.carriedIds().filter(function(id) { return m.units[id].kind !== "list"; })
+					.map(function(id) { return m.text.substring(m.units[id].start, m.units[id].end); });
+			}
+			var r = renderOutline(makeWiki([{title: "T", text: "! H\n\nx\n\n* a\n** a1\n* b\n\n! I\n\nz\n\n! J"}]), "T");
+			r.widget.select(idOf(r, "x"));
+			expect(r.widget.carriedIds()).toEqual([]);
+			r.widget.select(idOf(r, "! H"));
+			expect(carried(r)).toEqual(["x", "* a", "** a1", "* b"]);
+			// A range of headings: both sections, the selected heading in between not among them
+			key(r, KEYS.down, {shift: true});
+			expect(carried(r)).toEqual(["x", "* a", "** a1", "* b", "z"]);
+			r.widget.select(idOf(r, "* a"));
+			expect(carried(r)).toEqual(["** a1"]);
+			// Not the list the item belongs to (it starts where its first item starts): only the sub-list goes along
+			var m = r.widget.model,
+				item = m.units[idOf(r, "* a")];
+			r.widget.carriedIds().forEach(function(id) {
+				expect(m.units[id].start >= item.start && m.units[id].subtreeEnd <= item.subtreeEnd).toBe(true);
+			});
+			r.widget.select(idOf(r, "! J"));
+			expect(r.widget.carriedIds()).toEqual([]);
+		});
+
 		it("shift-down/up extend the selection over siblings and stop at the last one", function() {
 			var r = renderOutline(makeWiki([{title: "T", text: "a\n\nb\n\nc"}]), "T");
 			r.widget.select(idOf(r, "a"));

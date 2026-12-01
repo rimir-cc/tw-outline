@@ -15,7 +15,8 @@ install(proto) adds these methods to the widget prototype:
   showMenu(id, entries) - show a menu of entries at unit id
   menuAnchor()          - the element the menu hangs below
   closeMenu()           - remove it
-  handleMenuKeydown(e)  - Up/Down/Home/End move, Enter runs, Escape closes; true when consumed
+  handleMenuKeydown(e)  - Up/Down/Home/End move, Left/Right jump to the previous/next group, Enter runs, Escape closes;
+                          true when consumed
 
 Block menu entries, in three groups: "Insert after" and "Insert before" (a new block of a type, edited at once; not
 for single list items) and "Turn into" (the adapter's convertTypes for the unit). In a tiddler without units the menu
@@ -31,7 +32,7 @@ var dom = require("$:/plugins/rimir/outline/dom-utils.js"),
 	blockTypes = require("$:/plugins/rimir/outline/block-types.js");
 
 var LABEL_PREFIX = "$:/plugins/rimir/outline/language/block/",
-	KEY = {up: 38, down: 40, home: 36, end: 35, enter: 13, escape: 27},
+	KEY = {up: 38, down: 40, left: 37, right: 39, home: 36, end: 35, enter: 13, escape: 27},
 	QUICK_DELETE = "$:/config/rimir/outline/quick-delete-items";
 
 var methods = {};
@@ -203,6 +204,8 @@ methods.showMenu = function(id, entries) {
 			head.className = "rr-ol-menu-group";
 			head.appendChild(doc.createTextNode(self.label(entry.group)));
 			node.appendChild(head);
+			// The first entry of a group knows its name, shown along with it (setMenuActive)
+			entry.head = head;
 		}
 		group = entry.group;
 		var item = doc.createElement("div");
@@ -261,7 +264,12 @@ methods.setMenuActive = function(index) {
 	menu.entries.forEach(function(entry, i) {
 		dom.setClass(entry.node, "rr-ol-menu-active", i === menu.active);
 	});
-	dom.scrollIntoView(menu.entries[menu.active].node);
+	// The first entry of a group brings the group's name into view too (it sits above, out of view after a jump up)
+	var entry = menu.entries[menu.active];
+	if(entry.head) {
+		dom.scrollIntoView(entry.head);
+	}
+	dom.scrollIntoView(entry.node);
 };
 
 methods.closeMenu = function() {
@@ -312,6 +320,29 @@ methods.runMenuEntry = function(index) {
 	}
 };
 
+/*
+Left / Right: the first entry of the previous / next group; at the first / last group it stays. A menu without groups
+does not take the keys (in the editor's type menu they move the caret).
+*/
+methods.jumpMenuGroup = function(dir) {
+	var entries = this.menu.entries,
+		starts = [];
+	entries.forEach(function(entry, i) {
+		if(i === 0 || entry.group !== entries[i - 1].group) {
+			starts.push(i);
+		}
+	});
+	if(starts.length < 2) {
+		return false;
+	}
+	var current = 0;
+	while(current + 1 < starts.length && starts[current + 1] <= this.menu.active) {
+		current++;
+	}
+	this.setMenuActive(starts[Math.max(0, Math.min(starts.length - 1, current + dir))]);
+	return true;
+};
+
 methods.handleMenuKeydown = function(event) {
 	var menu = this.menu;
 	if(!menu || event.ctrlKey || event.altKey || event.metaKey) {
@@ -320,6 +351,8 @@ methods.handleMenuKeydown = function(event) {
 	switch(event.keyCode) {
 		case KEY.up: this.setMenuActive(menu.active - 1); return true;
 		case KEY.down: this.setMenuActive(menu.active + 1); return true;
+		case KEY.left: return this.jumpMenuGroup(-1);
+		case KEY.right: return this.jumpMenuGroup(1);
 		case KEY.home: this.setMenuActive(0); return true;
 		case KEY.end: this.setMenuActive(menu.entries.length - 1); return true;
 		case KEY.enter: this.runMenuEntry(menu.active); return true;

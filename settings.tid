@@ -38,4 +38,10 @@ Select, edit, move and indent the blocks of a wikitext tiddler in place. See the
 </tbody></table>
 </$fill></$transclude>
 </$list>
+<$list filter="[list[$:/plugins/rimir/outline/key-groups]!has[list]]" variable="group">
+<$transclude $variable="rr-settings-subsection" title={{{ [<group>get[caption]] }}}><$fill $name="body">
+<%if [<group>has[hint]] %><div class="rr-ol-keys-hint"><$text text={{{ [<group>get[hint]] }}}/></div><%endif%>
+<$transclude $tiddler=<<group>> $mode="block"/>
+</$fill></$transclude>
+</$list>
 </$fill></$transclude>

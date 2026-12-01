@@ -381,6 +381,71 @@ describe("outline editor", function() {
 			press(r, 13);
 		}
 
+		it("left / right jump to the first entry of the previous / next group", function() {
+			var r = render("para\n\n* a\n* b");
+			r.widget.select(r.idOf("para"));
+			press(r, 13, {alt: true});
+			var entries = r.widget.menu.entries;
+			function firstOf(group) {
+				for(var i = 0; i < entries.length; i++) { if(entries[i].group === group) { return i; } }
+				return -1;
+			}
+			var groups = [];
+			entries.forEach(function(e) { if(groups.indexOf(e.group) === -1) { groups.push(e.group); } });
+			expect(groups.length).toBeGreaterThan(2);
+			r.widget.setMenuActive(2);
+			expect(press(r, 39).prevented).toBe(true);
+			expect(r.widget.menu.active).toBe(firstOf(groups[1]));
+			press(r, 39);
+			expect(r.widget.menu.active).toBe(firstOf(groups[2]));
+			// From inside a group, Left goes to the first entry of the group before
+			r.widget.setMenuActive(firstOf(groups[2]) + 1);
+			expect(press(r, 37).prevented).toBe(true);
+			expect(r.widget.menu.active).toBe(firstOf(groups[1]));
+			press(r, 37);
+			press(r, 37);
+			expect(r.widget.menu.active).toBe(0);
+			// At the last group Right stays
+			r.widget.setMenuActive(firstOf(groups[groups.length - 1]));
+			press(r, 39);
+			expect(r.widget.menu.active).toBe(firstOf(groups[groups.length - 1]));
+			expect(r.widget.menu).not.toBe(null);
+		});
+
+		it("the first entry of a section scrolls the section name into view too", function() {
+			var r = render("para\n\n* a\n* b");
+			r.widget.select(r.idOf("para"));
+			press(r, 13, {alt: true});
+			var entries = r.widget.menu.entries,
+				scrolled = [];
+			entries.forEach(function(e) {
+				e.node.scrollIntoView = function() { scrolled.push(e.text || e.type); };
+				if(e.head) {
+					e.head.scrollIntoView = function() { scrolled.push("head:" + e.group); };
+				}
+			});
+			press(r, 39);
+			var second = entries[r.widget.menu.active];
+			expect(second.head).toBeTruthy();
+			press(r, 39);
+			scrolled.length = 0;
+			press(r, 37);
+			expect(scrolled).toEqual(["head:" + second.group, second.text || second.type]);
+			// Not the first of its section: the entry only
+			scrolled.length = 0;
+			press(r, 40);
+			expect(scrolled.length).toBe(1);
+		});
+
+		it("left / right in a type menu without groups move the caret (the menu closes)", function() {
+			var r = render("para");
+			r.widget.select(r.idOf("para"));
+			r.widget.startEdit(r.idOf("para"), {isNew: true});
+			editorKey(r, 13, {alt: true});
+			expect(editorKey(r, 39).prevented).toBe(false);
+			expect(r.widget.menu).toBe(null);
+		});
+
 		it("alt-enter opens it with insert and turn-into entries for the unit", function() {
 			var r = render("para\n\n* a\n* b");
 			r.widget.select(r.idOf("para"));
