@@ -117,7 +117,7 @@ describe("outline editor", function() {
 		mods = mods || {};
 		var ev = {
 			keyCode: keyCode,
-			shiftKey: !!mods.shift, altKey: false, ctrlKey: !!mods.ctrl, metaKey: false,
+			shiftKey: !!mods.shift, altKey: !!mods.alt, ctrlKey: !!mods.ctrl, metaKey: false,
 			target: r.widget.editor.host,
 			defaultPrevented: !!mods.defaultPrevented,
 			prevented: false,
@@ -466,6 +466,41 @@ describe("outline editor", function() {
 			s.widget.editMenu();
 			choose(s, "retype", "paragraph");
 			expect(s.widget.editor.depth).toBe(0);
+		});
+
+		it("the retype menu keeps the empty field open below it; the field's keys drive the menu", function() {
+			var r = render("para\n\nend");
+			r.widget.select(r.idOf("para"));
+			r.widget.startEdit(r.idOf("para"), {isNew: true});
+			var host = r.widget.editor.host;
+			expect(editorKey(r, 13, {alt: true}).prevented).toBe(true);
+			// The field stays, the menu hangs below it
+			expect(r.widget.editor).not.toBe(null);
+			expect(r.widget.editor.host).toBe(host);
+			expect(r.widget.menuAnchor()).toBe(host);
+			// Down and Enter in the field pick a type: a new field of that type at the same place
+			expect(editorKey(r, 40).prevented).toBe(true);
+			expect(r.widget.menu.active).toBe(1);
+			editorKey(r, 40);
+			expect(editorKey(r, 13).prevented).toBe(true);
+			expect(r.widget.menu).toBe(null);
+			expect(r.widget.editor.isNew).toBe(true);
+			expect(r.widget.editor.blockType).toBe("heading2");
+			r.type("x");
+			r.widget.saveEdit();
+			expect(r.text()).toBe("para\n\n!! x\n\nend");
+			// Escape in the field closes only the menu; another key closes it and acts as usual
+			r.widget.select(r.idOf("end"));
+			r.widget.startEdit(r.idOf("end"), {isNew: true});
+			host = r.widget.editor.host;
+			editorKey(r, 13, {alt: true});
+			expect(editorKey(r, 27).prevented).toBe(true);
+			expect(r.widget.menu).toBe(null);
+			expect(r.widget.editor.host).toBe(host);
+			editorKey(r, 13, {alt: true});
+			expect(editorKey(r, 65).prevented).toBe(false);
+			expect(r.widget.menu).toBe(null);
+			expect(r.widget.editor.host).toBe(host);
 		});
 
 		it("escape on the retype menu keeps the new editor as it was", function() {

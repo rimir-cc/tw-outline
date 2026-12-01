@@ -145,13 +145,16 @@ tags: $:/tags/Stylesheet
 	display: none;
 }
 
-/* Edited list item: the editor host is its first child. The item's own content (and its marker) takes no
-   space: its elements are not displayed, its bare text has zero size. The editor and the nested sub-items get
+/* Edited list item: the editor host is its first child. The item's own content takes no space: its elements are
+   not displayed, its bare text has zero size. Its marker (bullet, number), the editor and the nested sub-items get
    the item's font size and line height back (set by the editor as custom properties). */
 .rr-ol-editing-own {
-	visibility: hidden;
 	font-size: 0;
 	line-height: 0;
+}
+
+.rr-ol-editing-own::marker {
+	font-size: var(--rr-ol-font-size);
 }
 
 .rr-ol-editing-own > :not(.rr-ol-editor-host):not(ul):not(ol):not(dl):not(blockquote) {
@@ -163,7 +166,6 @@ tags: $:/tags/Stylesheet
 .rr-ol-editing-own > ol,
 .rr-ol-editing-own > dl,
 .rr-ol-editing-own > blockquote {
-	visibility: visible;
 	font-size: var(--rr-ol-font-size);
 	line-height: var(--rr-ol-line-height);
 }
@@ -452,8 +454,6 @@ td.rr-ol-keys-key {
 	background: <<colour tiddler-background>>;
 	opacity: 0.7;
 	pointer-events: none;
-	/* Stays visible in an edited list item (its own content is hidden) */
-	visibility: visible;
 }
 
 .rr-ol-badges-all [data-ol-kind="list"]::after,

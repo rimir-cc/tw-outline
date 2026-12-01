@@ -786,6 +786,15 @@ methods.handleEditorKeydown = function(event) {
 	if(!ed || event.defaultPrevented) {
 		return;
 	}
+	// The type menu of a new, empty field (retypeMenu) takes its keys; any other key closes it and acts as usual
+	if(this.menu && this.menu.retype) {
+		if(this.handleMenuKeydown(event)) {
+			event.preventDefault();
+			event.stopPropagation();
+			return;
+		}
+		this.closeMenu();
+	}
 	// Any key (Home, arrows, ...) places the caret itself: settleCaret leaves it alone
 	ed.keyed = true;
 	if(ed.target) {

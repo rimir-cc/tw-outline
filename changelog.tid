@@ -4,6 +4,7 @@ type: text/vnd.tiddlywiki
 ! Changelog
 
 |!Version |!Date |!Changes |
+|0.0.24 |2026-12-01 |Alt-Enter in a new, empty field: the type menu opens below the field, which stays open and keeps the keyboard (the menu was stuck, its keys went to the page); an edited list item keeps its bullet or number |
 |0.0.23 |2026-11-28 |Live preview below every diagram code field: also when editing a `$$$` block and for a new diagram (shared ui/diagram-preview; class rr-ol-diagram-preview) |
 |0.0.22 |2026-11-28 |Fixes: overlay has its own state (a story view of the target is not woken), a ? key overview, follows its unit, no overlay on itself or on non-wikitext targets; diagram saves never overwrite outside changes, one diagram buffer per view; ranges: container delete, no split on moves, copy flash/paste/undo cover the range; Externalize keeps skipped-level markers and is guarded; retype keeps the Tab depth; one-character item markers; field transclusions are no diagrams; `$` and `>` in titles; Ctrl-Click leaves form controls alone, wakes only the inner of nested outlines |
 |0.0.21 |2026-11-28 |An idle empty tiddler shows a hint to Ctrl-Click it (the outline has no height to click otherwise); awake, the hint changes to Enter / Alt-Enter |

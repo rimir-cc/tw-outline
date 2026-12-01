@@ -11,7 +11,9 @@ install(proto) adds these methods to the widget prototype:
                           only the "Turn into" entries (from the editor, after its save; false when there are none),
                           and the editor opens again afterwards, also on Escape, the caret at opts.caret
   deleteSelected()      - delete the selected unit, after the confirmation menu (see below)
+  retypeMenu()          - the type menu of a new, empty editor field (Alt-Enter in it), below the field, which stays open
   showMenu(id, entries) - show a menu of entries at unit id
+  menuAnchor()          - the element the menu hangs below
   closeMenu()           - remove it
   handleMenuKeydown(e)  - Up/Down/Home/End move, Enter runs, Escape closes; true when consumed
 
@@ -113,14 +115,14 @@ methods.openMenu = function(opts) {
 };
 
 /*
-The type menu of a new, still empty editor (Alt-Enter in it): every block type. The editor closes (nothing was written)
-and opens again for the picked type at the same place; Escape opens it again as it was.
+The type menu of a new, still empty editor (Alt-Enter in it): every block type, below the field. The field stays open
+and keeps the keyboard focus; its keys drive the menu (handleEditorKeydown). A picked type closes the field (nothing
+was written) and opens it again for that type at the same place; Escape closes only the menu.
 */
 methods.retypeMenu = function() {
 	var ed = this.editor,
 		retype = {id: ed.id, where: ed.where, blockType: ed.blockType, depth: ed.depth},
 		onItem = ed.id !== -1 && this.units[ed.id] && this.units[ed.id].unit.kind === "item" && ed.where !== "end";
-	this.closeEditor(true);
 	this.closeMenu();
 	this.showMenu(retype.id, blockTypes.getBlockTypes(this.wiki).filter(function(t) {
 		return t.contexts.indexOf("block") !== -1;
@@ -129,6 +131,7 @@ methods.retypeMenu = function() {
 	}).concat(onItem ? this.addEntries() : []));
 	if(this.menu) {
 		this.menu.retype = retype;
+		this.positionMenu();
 	}
 	return !!this.menu;
 };
@@ -232,7 +235,7 @@ methods.showMenu = function(id, entries) {
 // Below the selected unit's first shown DOM node (dom.firstShown), inside the (position: relative) outline container
 methods.positionMenu = function() {
 	var menu = this.menu,
-		anchor = menu.id === -1 ? this.emptyHint : dom.firstShown(this.units[menu.id].domNodes);
+		anchor = this.menuAnchor();
 	if(!anchor || !anchor.getBoundingClientRect || !this.domNode.getBoundingClientRect) {
 		return;
 	}
@@ -240,6 +243,16 @@ methods.positionMenu = function() {
 		root = this.domNode.getBoundingClientRect();
 	menu.node.style.left = Math.max(0, a.left - root.left) + "px";
 	menu.node.style.top = (a.bottom - root.top + 2) + "px";
+};
+
+// What the menu hangs below: the field of the type menu (re-created by a re-render, so looked up each time), the empty
+// hint, else the unit's first shown node
+methods.menuAnchor = function() {
+	var menu = this.menu;
+	if(menu.retype && this.editor && this.editor.host) {
+		return this.editor.host;
+	}
+	return menu.id === -1 ? this.emptyHint : dom.firstShown(this.units[menu.id].domNodes);
 };
 
 methods.setMenuActive = function(index) {
@@ -269,6 +282,10 @@ methods.runMenuEntry = function(index) {
 	var id = menu.id,
 		reedit = menu.reedit;
 	this.closeMenu();
+	if(menu.retype) {
+		// The empty field of the type menu: nothing was written
+		this.closeEditor(true);
+	}
 	if(id !== -1 && id !== this.selectedId) {
 		this.select(id);
 	}
@@ -311,7 +328,8 @@ methods.handleMenuKeydown = function(event) {
 				retype = menu.retype;
 			this.closeMenu();
 			if(retype) {
-				this.startEdit(retype.id, {isNew: true, blockType: retype.blockType, where: retype.where, depth: retype.depth});
+				// The field is still open: it keeps the focus
+				this.focusEditor();
 			} else if(reedit) {
 				this.editAgain(reedit.caret);
 			}
