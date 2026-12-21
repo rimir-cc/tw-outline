@@ -322,6 +322,30 @@ describe("outline widget", function() {
 		expect(r.container.innerHTML).not.toContain("data-ol-only-transclusion");
 	});
 
+	it("another tiddler's content inside a unit (an externalized part) is marked as a part (orange frame); sleep removes the mark", function() {
+		var wiki = makeWiki([{title: "T", text: "* Parent <$transclude $tiddler=\"X\" $mode=\"block\"/>\n** rest\n* b"},
+				{title: "X", text: "* a1\n* a2"}]),
+			r = renderOutline(wiki, "T"),
+			parent = r.widget.units[1].domNodes[0],
+			parts = elements(r.container).filter(function(el) { return el.attributes["data-ol-part"] !== undefined; });
+		expect(parts.length).toBe(1);
+		expect(parts[0].tagName.toLowerCase()).toBe("ul");
+		expect(parts[0].getAttribute("data-ol-part")).toBe("X");
+		expect(parts[0].parentNode).toBe(parent);
+		// Not a unit of the host: a click inside it selects the parent item, whose transclusion Shift-Enter opens
+		expect(parts[0].getAttribute("data-ol-id")).toBeFalsy();
+		expect(r.widget.unitIdAt(parts[0].children[0])).toBe(1);
+		expect(r.widget.transcludedTitle(1)).toBe("X");
+		r.widget.sleep();
+		expect(r.container.innerHTML).not.toContain("data-ol-part");
+	});
+
+	it("a transclusion unit, an only-transclusion item and a diagram get no part mark", function() {
+		var wiki = makeWiki([{title: "T", text: "* {{X}}\n\n{{X}}"}, {title: "X", text: "''x''"}]),
+			r = renderOutline(wiki, "T");
+		expect(r.container.innerHTML).not.toContain("data-ol-part");
+	});
+
 	it("new tiddler names keep a host title with $ in it as it is", function() {
 		var r = renderOutline(makeWiki([{title: "A$&B$'", text: "a"}]), "A$&B$'");
 		expect(r.widget.newTiddlerTitle("externalize")).toBe("A$&B$'/parts/part1");

@@ -25,6 +25,13 @@ tags: $:/tags/Stylesheet
 	outline-color: var(--rr-ol-other-tiddler);
 }
 
+/* Another tiddler's content inside the selected unit (an externalized part on its parent item's line): Shift-Enter
+   opens it */
+.rr-ol-selected [data-ol-part] {
+	outline: 1px solid var(--rr-ol-other-tiddler);
+	outline-offset: 2px;
+}
+
 /* Transclusion overlay (outline-overlay.js): the transcluded tiddler's own outline over the unit. It starts a little
    right of the outline it opens from, so nested overlays step to the right */
 .rr-ol-overlay {
@@ -127,6 +134,16 @@ tags: $:/tags/Stylesheet
 .rr-ol-selbox {
 	position: absolute;
 	pointer-events: none;
+}
+
+/* The hidden field that takes the browser's paste of Ctrl-Shift-V (outline-clipboard.js openPasteCatcher) */
+.rr-ol-paste-catcher {
+	position: fixed;
+	top: 0;
+	left: -10000px;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
 }
 
 /* What the selection takes along (a heading's section, sub-items): one light band from the first selected unit to

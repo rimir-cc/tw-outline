@@ -120,6 +120,10 @@ Select the first, then Shift-Down (or Shift-Click the last): the range is framed
 
 Sub-items move into a list that is transcluded at the end of their parent's line, so it renders before the parent's other sub-items. A range that does not start at the parent's first sub-item would change the order; select from the first one (or move them up first).
 
+!! How do I undo an Externalize later?
+
+Ctrl-Z right after it takes back both the reference and the new tiddler. Later: select the `{{…}}` line (or the bullet with the part), Alt-Enter, //Inline//. The text comes back in place, and the part tiddler is deleted when nothing else uses it.
+
 !! How does another plugin add a block type?
 
 With one tiddler tagged `$:/tags/rimir/outline/BlockType` (see the reference: block types). For a content type with its own parser, `behaviour: typed` and `content-type` are enough; `contexts: block item` and `inline: transclude` add it to bullets as a transcluded tiddler.

@@ -340,7 +340,8 @@ describe("outline overlay", function() {
 			$tw.fakeDocument.activeElement = before;
 		}
 		expect(prevented).toBe(true);
-		expect(data["text/plain"]).toBe("* x2");
+		// The plain text is markdown when md-bridge is loaded in the test wiki, else wikitext
+		expect(data["text/plain"]).toBe(require("$:/plugins/rimir/outline/outline-clipboard.js").mdBridge() ? "- x2" : "* x2");
 	});
 
 	describe("diagrams", function() {

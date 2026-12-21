@@ -248,7 +248,8 @@ Post-operation guard: true when `newText` has the units a structural operation `
 Indent/promote keep the unit count and order; the units of the operated subtree (of the unit's kind) change
 their level by exactly +1/-1, all others keep it. Delete, merge, split and externalize remove exactly the units
 result.removed (ids) and add exactly result.added ({kind, level}), keeping all others with their kinds and levels
-(`result`: the adapter's result). Anything else is refused by the caller (no write).
+(`result`: the adapter's result). Inline the same, leaving lists out (an inlined list joins the lists next to it).
+Anything else is refused by the caller (no write).
 */
 exports.checkOp = function(wiki, before, id, name, newText, title, result) {
 	// The adapter's convert checks its own result (a conversion changes kinds and the unit count)
@@ -265,6 +266,13 @@ exports.checkOp = function(wiki, before, id, name, newText, title, result) {
 			added = (result && result.added) || [];
 		return !!u && !!result && (removed.length || added.length) > 0 && signature(after.units) ===
 			signature(before.units.filter(function(x) { return removed.indexOf(x.id) === -1; }).concat(added));
+	}
+	if(name === "inline") {
+		var notList = function(x) { return x.kind !== "list"; },
+			gone = (result && result.removed) || [];
+		return !!u && !!result && signature(after.units.filter(notList)) === signature(before.units.filter(function(x) {
+			return notList(x) && gone.indexOf(x.id) === -1;
+		}).concat((result.added || []).filter(notList)));
 	}
 	if(!u || after.units.length !== before.units.length) {
 		return false;

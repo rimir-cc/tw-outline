@@ -858,6 +858,88 @@ describe("outline selection and keys", function() {
 			try { fn(); } finally { $tw.fakeDocument.activeElement = before; }
 		}
 
+		// md-bridge is optional: its tests run only where it is loaded
+		var itMd = require("$:/plugins/rimir/outline/outline-clipboard.js").mdBridge() ? it : xit;
+
+		itMd("with md-bridge, copy puts markdown as the plain text (the setting brings wikitext back)", function() {
+			var wiki = makeWiki([{title: "T", text: "* a\n** a1\n* b"}]),
+				r = renderOutline(wiki, "T"),
+				data = {};
+			r.widget.select(idOf(r, "* a"));
+			focused(r, function() { r.widget.handleCopy(clipEvent(data)); });
+			expect(data["text/plain"]).toBe("- a\n  - a1");
+			expect(JSON.parse(data["application/x-rimir-outline"]).source).toBe("* a\n** a1");
+			wiki.addTiddler({title: "$:/config/rimir/outline/plain-copy", text: "wikitext"});
+			data = {};
+			focused(r, function() { r.widget.handleCopy(clipEvent(data)); });
+			expect(data["text/plain"]).toBe("* a\n** a1");
+		});
+
+		itMd("ctrl-shift-v pastes the plain text as markdown, also when the outline's own clip is there", function() {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb"}]),
+				r = renderOutline(wiki, "T"),
+				own = JSON.stringify({kind: "block", source: "x"});
+			r.widget.select(idOf(r, "a"));
+			// The keydown is left to the browser (it fires the paste event)
+			expect(key(r, 86, {ctrl: true, shift: true}).prevented).toBe(false);
+			focused(r, function() { r.widget.handlePaste(clipEvent({"application/x-rimir-outline": own, "text/plain": "- **x**"})); });
+			expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb");
+			// A plain Ctrl-V: the outline's own clip as before
+			r.refresh();
+			r.widget.select(idOf(r, "b"));
+			focused(r, function() { r.widget.handlePaste(clipEvent({"application/x-rimir-outline": own, "text/plain": "- **x**"})); });
+			expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb\n\nx");
+		});
+
+		function withClipboard(r, text) {
+			var doc = Object.create(r.widget.document);
+			doc.defaultView = {navigator: {clipboard: {readText: function() { return Promise.resolve(text); }}}};
+			r.widget.document = doc;
+		}
+
+		itMd("ctrl-shift-v without a paste event from the browser (Firefox): the outline reads the clipboard itself", function(done) {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb"}]),
+				r = renderOutline(wiki, "T");
+			withClipboard(r, "- **x**");
+			r.widget.select(idOf(r, "a"));
+			key(r, 86, {ctrl: true, shift: true});
+			setTimeout(function() {
+				expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb");
+				done();
+			}, 400);
+		});
+
+		itMd("ctrl-shift-v with the browser's paste event (Chrome): pasted once, not again by the fallback", function(done) {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb"}]),
+				r = renderOutline(wiki, "T");
+			withClipboard(r, "- **x**");
+			r.widget.select(idOf(r, "a"));
+			key(r, 86, {ctrl: true, shift: true});
+			focused(r, function() { r.widget.handlePaste(clipEvent({"text/plain": "- **x**"})); });
+			setTimeout(function() {
+				expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb");
+				done();
+			}, 400);
+		});
+
+		itMd("ctrl-shift-v: the browser's paste goes to a hidden field (no Firefox prompt); converted once, focus back", function(done) {
+			var wiki = makeWiki([{title: "T", text: "a\n\nb"}]),
+				r = renderOutline(wiki, "T");
+			withClipboard(r, "- **x**");
+			r.widget.select(idOf(r, "a"));
+			key(r, 86, {ctrl: true, shift: true});
+			var ev = clipEvent({"text/plain": "- **x**"});
+			r.widget.catchPaste(ev);
+			expect(ev.defaultPrevented).toBe(true);
+			expect(r.widget.pasteCatcher).toBe(null);
+			expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb");
+			setTimeout(function() {
+				// The fallback did not paste again
+				expect(wiki.getTiddlerText("T")).toBe("a\n\n* ''x''\n\nb");
+				done();
+			}, 400);
+		});
+
 		it("copy flashes every unit of the range", function() {
 			var r = renderOutline(makeWiki([{title: "T", text: "a\n\nb\n\nc"}]), "T");
 			rangeOf(r, "a", "b");

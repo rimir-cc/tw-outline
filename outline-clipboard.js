@@ -26,7 +26,23 @@ var buildModel = require("$:/plugins/rimir/outline/model.js").buildModel,
 
 var CLIP_TYPE = "application/x-rimir-outline",
 	COPIED_CLASS = "rr-ol-copied",
-	FLASH_MS = 600;
+	FLASH_MS = 600,
+	MD_BRIDGE = "$:/plugins/rimir/md-bridge/convert.js",
+	PLAIN_COPY = "$:/config/rimir/outline/plain-copy",
+	MD_PASTE_MS = 1000,
+	MD_FALLBACK_MS = 150,
+	PASTE_CATCHER_CLASS = "rr-ol-paste-catcher";
+
+// Until when the next paste is a markdown paste (Ctrl-Shift-V, notePasteMarkdown): module-wide, since the paste may
+// be handled by another outline than the one that got the key (an overlay's)
+var markdownPasteUntil = 0;
+
+// The md-bridge converter when that plugin is installed, else null (outline does not depend on it)
+function mdBridge() {
+	return $tw.modules.titles[MD_BRIDGE] ? require(MD_BRIDGE) : null;
+}
+
+exports.mdBridge = mdBridge;
 
 exports.CLIP_TYPE = CLIP_TYPE;
 
@@ -92,8 +108,11 @@ methods.writeClip = function(event) {
 	if(!clip) {
 		return false;
 	}
-	var source = this.outsideSource(clip);
-	event.clipboardData.setData("text/plain", source);
+	var source = this.outsideSource(clip),
+		bridge = mdBridge(),
+		plain = bridge && this.wiki.getTiddlerText(PLAIN_COPY, "markdown").trim() !== "wikitext" ?
+			bridge.toMarkdown(this.wiki, source, {title: this.tiddlerTitle}) : source;
+	event.clipboardData.setData("text/plain", plain);
 	event.clipboardData.setData("text/html", this.clipHtml(source));
 	event.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
 	this.flashUnits(this.rangeIds());
@@ -160,18 +179,121 @@ methods.handleCut = function(event) {
 	}
 };
 
-// The clip on the clipboard of `event`: the outline's own format, else the plain text as wikitext; or null
-methods.readClip = function(event, adapter) {
+/*
+Ctrl-Shift-V (outline-keys.js), with md-bridge: paste the clipboard's plain text as markdown.
+- During the keydown the focus moves to a hidden text field (openPasteCatcher). The browser's own paste then goes
+  there and fires a real paste event (catchPaste), also in Firefox, which fires none for Ctrl-Shift-V on the outline
+  itself, and without Firefox's "Paste" prompt. The focus goes back to the outline.
+- A paste event that still reaches the outline within MD_PASTE_MS is taken as markdown too (handlePaste).
+- When no paste event has come after MD_FALLBACK_MS, the outline reads the clipboard itself
+  (navigator.clipboard.readText; Firefox asks with its "Paste" button) and pastes that.
+*/
+methods.notePasteMarkdown = function() {
+	var self = this;
+	if(!mdBridge()) {
+		markdownPasteUntil = 0;
+		return;
+	}
+	var until = markdownPasteUntil = Date.now() + MD_PASTE_MS;
+	this.openPasteCatcher();
+	setTimeout(function() {
+		// Still waiting (no paste event took it): read the clipboard
+		if(markdownPasteUntil === until) {
+			markdownPasteUntil = 0;
+			self.closePasteCatcher(true);
+			self.pasteMarkdownFromClipboard();
+		}
+	}, MD_FALLBACK_MS);
+};
+
+// The hidden field that takes the browser's paste of a Ctrl-Shift-V (outside the outline, so no outline handler sees it)
+methods.openPasteCatcher = function() {
+	var doc = this.document,
+		self = this;
+	this.closePasteCatcher(false);
+	if(!doc || !doc.body || !doc.createElement) {
+		return;
+	}
+	var field = doc.createElement("textarea");
+	field.className = PASTE_CATCHER_CLASS;
+	field.setAttribute("aria-hidden", "true");
+	field.setAttribute("tabindex", "-1");
+	field.addEventListener("paste", function(event) { self.catchPaste(event); }, false);
+	doc.body.appendChild(field);
+	this.pasteCatcher = field;
+	dom.focus(field);
+};
+
+// Remove the hidden field; refocus: give the keyboard back to the outline
+methods.closePasteCatcher = function(refocus) {
+	var field = this.pasteCatcher;
+	this.pasteCatcher = null;
+	if(field && field.parentNode) {
+		field.parentNode.removeChild(field);
+	}
+	if(field && refocus) {
+		dom.focus(this.domNode);
+	}
+};
+
+// The browser's paste into the hidden field: its plain text as markdown, after the selection
+methods.catchPaste = function(event) {
+	event.preventDefault();
+	markdownPasteUntil = 0;
+	this.closePasteCatcher(true);
+	var adapter = this.getAdapter(),
+		clip = adapter && adapter.paste ? this.clipFromText(event.clipboardData.getData("text/plain") || "", adapter, true) : null;
+	if(clip) {
+		this.pasteClip(clip, adapter);
+	}
+};
+
+methods.pasteMarkdownFromClipboard = function() {
+	var self = this,
+		view = this.document && this.document.defaultView,
+		clipboard = view && view.navigator && view.navigator.clipboard,
+		adapter = this.getAdapter();
+	if(!clipboard || !clipboard.readText || !adapter || !adapter.paste) {
+		return;
+	}
+	clipboard.readText().then(function(text) {
+		var clip = self.clipFromText(text, adapter, true);
+		if(clip) {
+			self.pasteClip(clip, adapter);
+		}
+	}, function() {
+		// No access to the clipboard: nothing to paste
+	});
+};
+
+/*
+The clip on the clipboard of `event`: the outline's own format, else the plain text as wikitext; or null. asMarkdown
+(Ctrl-Shift-V with md-bridge): the plain text converted from markdown, the outline's own format ignored.
+*/
+methods.readClip = function(event, adapter, asMarkdown) {
 	var data = event.clipboardData, clip = null;
 	try {
-		clip = JSON.parse(data.getData(CLIP_TYPE) || "null");
+		clip = asMarkdown ? null : JSON.parse(data.getData(CLIP_TYPE) || "null");
 	} catch(e) {
 		clip = null;
 	}
 	if(!clip || typeof clip.source !== "string") {
-		var text = (data.getData("text/plain") || "").replace(/^(\s*\n)+/, "").replace(/\s+$/, "");
-		clip = text && adapter.clipKind ? {source: text} : null;
+		return this.clipFromText(data.getData("text/plain") || "", adapter, asMarkdown);
 	}
+	return this.completeClip(clip, adapter);
+};
+
+// A clip of plain text: wikitext, or markdown converted (asMarkdown); null when empty
+methods.clipFromText = function(text, adapter, asMarkdown) {
+	text = (text || "").replace(/^(\s*\n)+/, "").replace(/\s+$/, "");
+	if(text && asMarkdown) {
+		text = mdBridge().fromMarkdown(this.wiki, text);
+	}
+	return text && adapter.clipKind ? this.completeClip({source: text}, adapter) : null;
+};
+
+// The clip with its model and kind; null without content
+methods.completeClip = function(clip, adapter) {
 	if(!clip || !/\S/.test(clip.source)) {
 		return null;
 	}
@@ -194,8 +316,17 @@ methods.handlePaste = function(event) {
 	// Not also imported as tiddlers by a dropzone around the outline (it does not check defaultPrevented)
 	event.preventDefault();
 	event.stopPropagation();
-	var clip = this.readClip(event, adapter);
-	if(!clip || this.isReadOnly() || this.editor || !this.ensureCurrent()) {
+	var asMarkdown = Date.now() < markdownPasteUntil && !!mdBridge();
+	markdownPasteUntil = 0;
+	var clip = this.readClip(event, adapter, asMarkdown);
+	if(clip) {
+		this.pasteClip(clip, adapter);
+	}
+};
+
+// Paste `clip` after the selected unit (a range: after its last unit), or at the end of a tiddler without units
+methods.pasteClip = function(clip, adapter) {
+	if(this.isReadOnly() || this.editor || !this.ensureCurrent()) {
 		return;
 	}
 	var tiddler = this.wiki.getTiddler(this.tiddlerTitle);

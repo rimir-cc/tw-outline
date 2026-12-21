@@ -8,6 +8,7 @@ group-convert: Turn into
 group-add: Add to this item
 group-more: More
 externalize: Externalize (into its own tiddler)
+inline: Inline (put the transcluded text here)
 edit-target: Edit $title$
 group-delete: Delete?
 delete: Yes, delete

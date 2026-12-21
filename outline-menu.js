@@ -75,6 +75,10 @@ methods.menuEntries = function(id) {
 	if(adapter.canExternalize && adapter.canExternalize(this.model, this.rangeIds())) {
 		entries.push({group: "group-more", action: "externalize", text: this.label("externalize")});
 	}
+	if(this.rangeIds().length === 1 && this.inlineTarget(id) && adapter.inline(this.model.text, this.model, id,
+		this.wiki.getTiddlerText(this.inlineTarget(id), ""))) {
+		entries.push({group: "group-more", action: "inline", text: this.label("inline")});
+	}
 	return entries;
 };
 
@@ -300,6 +304,8 @@ methods.runMenuEntry = function(index) {
 	dom.focus(this.domNode);
 	if(entry.action === "externalize") {
 		this.externalizeSelected();
+	} else if(entry.action === "inline") {
+		this.inlineSelected();
 	} else if(entry.action === "add") {
 		this.startTargetEdit(id, {isNew: true, typeName: entry.type});
 	} else if(entry.action === "edit-target") {

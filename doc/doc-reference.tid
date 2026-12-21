@@ -103,17 +103,17 @@ The first entry is active: Delete, Enter deletes; Escape cancels. List items wit
 
 In selection mode Ctrl-Z takes back the last change made in the outline: a move, indent, delete, merge, split, conversion or saved edit; Ctrl-Y (or Ctrl-Shift-Z) does it again. The selection goes back to where it was before the change. A split or merge, and Tab / Alt-Up/Down while editing, save the edited text and change the structure in one step. Inside the editor Ctrl-Z and Ctrl-Y are the outline's undo and redo while the field still has the text it opened with (nothing typed, or the typing undone): so a split, merge or move made from the editor is taken back at once, and the editor opens again on the unit selected afterwards. With typed text they are the text field's own.
 
-The history is kept per tiddler in `$:/temp/rimir/outline/undo/<title>` for the running session only, the last `$:/config/rimir/outline/undo-depth` steps (default 20). A new change empties the redo steps. Undo writes only while the tiddler still has the text the outline left: when it was changed elsewhere (another editor, a sync), the history is dropped and nothing is written. Read-only wikis: nothing.
+The history is kept per tiddler in `$:/temp/rimir/outline/undo/<title>` for the running session only, the last `$:/config/rimir/outline/undo-depth` steps (default 20). A new change empties the redo steps. Externalize and Inline also make or delete the part tiddler: undo and redo put it back as it was, but only while it is still as the step left it. Undo writes only while the tiddler still has the text the outline left: when it was changed elsewhere (another editor, a sync), the history is dropped and nothing is written. Read-only wikis: nothing.
 
 !! Clipboard
 
-In selection mode Ctrl-C copies the selected unit with its subtree (an item with its sub-items, a heading with its section, a whole list, a container with its contents) to the system clipboard, Ctrl-X cuts it: the same, then it is deleted without the Delete menu (Ctrl-Z brings it back). Ctrl-V pastes after the selected unit and selects what it pasted; in a tiddler without units it goes at the end. These are the browser's own copy, cut and paste (Cmd on Mac, the Edit menu works too), so the keys cannot be changed in the shortcut settings. A copied unit flashes briefly. In the editor, and while text is marked with the mouse, they act on text as usual; read-only wikis: copy only.
+In selection mode Ctrl-C copies the selected unit with its subtree (an item with its sub-items, a heading with its section, a whole list, a container with its contents) to the system clipboard, Ctrl-X cuts it: the same, then it is deleted without the Delete menu (Ctrl-Z brings it back). Ctrl-V pastes after the selected unit and selects what it pasted; in a tiddler without units it goes at the end. With md-bridge installed, Ctrl-Shift-V pastes the clipboard's plain text as markdown: converted to wikitext, then placed like any paste (the outline's own clipboard format is ignored for it). Browsers that fire no paste event for Ctrl-Shift-V on the outline (Firefox) are covered: after a moment the outline reads the clipboard itself; Firefox may ask once with its small "Paste" button. These are the browser's own copy, cut and paste (Cmd on Mac, the Edit menu works too), so the keys cannot be changed in the shortcut settings. A copied unit flashes briefly. In the editor, and while text is marked with the mouse, they act on text as usual; read-only wikis: copy only.
 
 A copy puts three formats on the clipboard:
 
 |!Format |!Content |!Used by |
 |`text/html` |the unit rendered (its wikitext source rendered in this tiddler's context), without CSS classes; links to tiddlers become their text |e-mail, Jira and other rich text editors |
-|`text/plain` |the wikitext source |text fields, a TiddlyWiki editor |
+|`text/plain` |the wikitext source; with [[md-bridge|$:/plugins/rimir/md-bridge]] installed markdown instead (setting `$:/config/rimir/outline/plain-copy`: `markdown` default, `wikitext`) |text fields, LLM chats, a TiddlyWiki editor |
 |`application/x-rimir-outline` |JSON `{kind, source}` (kind `items`, `heading` or `block`) |a paste into an outline, also in another tab or wiki |
 
 In the HTML and the plain text, copied list items start at level 1 (a sub-item copied alone has no empty bullets above it); the outline format keeps the source as it is. A paste takes the outline format when it is there, else the plain text as wikitext: one list is pasted as items, one heading with its section as a heading, anything else as it is. HTML from elsewhere is not converted, only its plain text is used.
@@ -171,12 +171,24 @@ Shift-Up / Shift-Down extend the selection to the previous / next sibling (the s
 
 !! Externalize
 
-The block menu's last entry (under //More//) for a unit or a range (not for transclusion lines): the text moves into a new wikitext tiddler, a reference takes its place, the reference is selected; undo restores the text, the new tiddler stays. The result is checked like a structural operation (the units that go and the reference that comes); otherwise nothing is written and no tiddler is made.
+The block menu's last entry (under //More//) for a unit or a range (not for transclusion lines): the text moves into a new wikitext tiddler, a reference takes its place, the reference is selected; undo restores the text and deletes the new tiddler (not when it was changed since), redo makes it again. The result is checked like a structural operation (the units that go and the reference that comes); otherwise nothing is written and no tiddler is made.
 
 |!Selected |!New tiddler |!In its place |
 |Blocks, headings (with their sections), a whole list, top-level items |the text as it was |a `{{title}}` line set apart by blank lines (top-level items in the middle of a list: the list renders as separate lists around it) |
 |Sub-items starting at their parent's first sub-item |the items moved up by their parent's level (`** a1` → `* a1`; siblings of different levels keep their distance: `*** x`, `** y` → `** x`, `* y`), with their sub-items |`<$transclude $tiddler="title" $mode="block"/>` at the end of the parent's line: a nested list before the parent's other sub-items |
 |Sub-items in the middle, transclusion lines |– (not offered) | |
+
+Inside an item, an externalized part (another tiddler's content) gets an orange frame while the item is selected (`data-ol-part`); a click into it selects the item, Shift-Enter opens the part in the overlay.
+
+!! Inline
+
+The way back from Externalize, also for a reference written by hand: //Inline// in the block menu (under //More//) for a `{{X}}` or `<$transclude $tiddler="X"/>` line and for an item whose line ends with a block transclusion (`$mode="block"`) of X. Only plain references to a whole wikitext tiddler other than this one (no field, index or template; X must exist). The reference is replaced by X's text:
+
+|!Selected |!In its place |
+|A transclusion line |X's text; a list at its start or end joins the list next to it (the blank lines Externalize put around the line go) |
+|An item with a part |X's lines as the item's first sub-items, each with the item's marker in front (`* a1` under `* a` → `** a1`); X must be list lines only |
+
+X is deleted afterwards when nothing else names it: no tags, and neither this tiddler's new text nor any other tiddler's text (temp and state tiddlers left out) contains its title. One undo step: undo brings back the reference and X with all its fields (when it was deleted and nothing has made it again since), redo inlines and deletes again. Checked like a structural operation (the reference goes, X's units come; lists are left out as they join); otherwise nothing is written.
 
 !! Transclusion overlay
 

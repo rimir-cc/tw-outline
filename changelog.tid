@@ -4,6 +4,7 @@ type: text/vnd.tiddlywiki
 ! Changelog
 
 |!Version |!Date |!Changes |
+|0.0.26 |2026-12-21 |//Inline// in the block menu: a `{{…}}` line or a bullet's externalized part goes back into the text, the part tiddler is deleted when nothing else names it (one undo step, undo brings it back). Undo of Externalize also deletes the new part (redo makes it again). An externalized part inside a bullet gets the orange frame while the bullet is selected (Shift-Enter opens it). With md-bridge: Ctrl-C puts markdown into the plain text (setting //Plain text on copy//), Ctrl-Shift-V pastes markdown. |
 |0.0.25 |2026-12-01 |Block menu: Left / Right jump to the first entry of the previous / next section, with the section name in view; the menu keys listed in settings and the key overview. Selection: one light band marks what a selection takes along (a heading's section, sub-items, a whole range) |
 |0.0.24 |2026-12-01 |Alt-Enter in a new, empty field: the type menu opens below the field, which stays open and keeps the keyboard (the menu was stuck, its keys went to the page); an edited list item keeps its bullet or number |
 |0.0.23 |2026-11-28 |Live preview below every diagram code field: also when editing a `$$$` block and for a new diagram (shared ui/diagram-preview; class rr-ol-diagram-preview) |

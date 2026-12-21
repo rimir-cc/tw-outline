@@ -647,8 +647,8 @@ the result is true; after any other change it is false (positions are not truste
 */
 /*
 Externalize the selected unit or range (block menu): its text goes into a new wikitext tiddler (newTiddlerTitle
-"externalize"), a reference takes its place (the adapter's externalize). One write of this tiddler (one undo step);
-the new tiddler stays on undo. The reference is selected.
+"externalize"), a reference takes its place (the adapter's externalize). One write of this tiddler (one undo step;
+undo also deletes the new tiddler while it is unchanged, redo makes it again). The reference is selected.
 */
 methods.externalizeSelected = function() {
 	var adapter = this.getAdapter();
@@ -667,9 +667,67 @@ methods.externalizeSelected = function() {
 	this.wiki.addTiddler(new $tw.Tiddler(this.wiki.getCreationFields(), {title: title, type: "text/vnd.tiddlywiki",
 		text: result.source}, this.wiki.getModificationFields()));
 	this.rangeAnchor = -1;
-	this.writeText(tiddler, result.text);
+	this.writeText(tiddler, result.text, [{title: title, before: null, after: this.tiddlerSnapshot(title)}]);
 	this.saveSelection(result.select, ids[0], result.kind);
 	return true;
+};
+
+/*
+Inline the selected unit (block menu), the way back from Externalize: a plain reference to a wikitext tiddler X (a
+{{X}} line, or an externalized part at the end of an item's line) is replaced by X's text (the adapter's inline). X is
+deleted when nothing else uses it (inlineDeletes). One write (one undo step: undo brings X back, redo deletes it again).
+*/
+methods.inlineSelected = function() {
+	var adapter = this.getAdapter(),
+		id = this.selectedId;
+	if(id === -1 || this.isReadOnly() || this.editor || !adapter || !adapter.inline || !this.ensureCurrent()) {
+		return false;
+	}
+	var tiddler = this.wiki.getTiddler(this.tiddlerTitle),
+		text = tiddler ? (tiddler.fields.text || "") : "",
+		target = this.inlineTarget(id),
+		result = target ? adapter.inline(text, this.model, id, this.wiki.getTiddlerText(target, "")) : null;
+	if(!result || !checkOp(this.wiki, this.model, id, "inline", result.text, this.tiddlerTitle, result)) {
+		return true;
+	}
+	var drop = this.inlineDeletes(target, result.text),
+		others = drop ? [{title: target, before: this.tiddlerSnapshot(target), after: null}] : [];
+	this.rangeAnchor = -1;
+	this.writeText(tiddler, result.text, others);
+	if(drop) {
+		this.wiki.deleteTiddler(target);
+	}
+	this.saveSelection(result.select, id, result.kind);
+	return true;
+};
+
+// The tiddler unit `id` can be inlined from (the adapter's inlineRef): an existing wikitext tiddler, not this one
+methods.inlineTarget = function(id) {
+	var adapter = this.getAdapter(),
+		ref = adapter && adapter.inlineRef && id !== -1 ? adapter.inlineRef(this.model.text, this.model, id) : null,
+		tiddler = ref && ref.title !== this.tiddlerTitle ? this.wiki.getTiddler(ref.title) : null,
+		type = tiddler ? (tiddler.fields.type || "") : null;
+	return tiddler && (type === "" || type === "text/vnd.tiddlywiki") ? ref.title : null;
+};
+
+// True when inlined tiddler `title` can go: it has no tags, and no other tiddler's text (temp and state tiddlers left
+// out) nor the new text of this one (`text`) names it. A plain text search: it also finds links and transclusions
+// in any syntax (plugins like namespace change how links parse); a mere mention keeps it too
+methods.inlineDeletes = function(title, text) {
+	var wiki = this.wiki,
+		host = this.tiddlerTitle,
+		tiddler = wiki.getTiddler(title),
+		named = text.indexOf(title) !== -1;
+	if(!tiddler || named || (tiddler.fields.tags || []).length) {
+		return false;
+	}
+	wiki.each(function(other, otherTitle) {
+		if(!named && otherTitle !== host && otherTitle !== title && otherTitle.indexOf("$:/temp/") !== 0 &&
+			otherTitle.indexOf("$:/state/") !== 0 && (other.fields.text || "").indexOf(title) !== -1) {
+			named = true;
+		}
+	});
+	return !named;
 };
 
 /*
@@ -744,8 +802,8 @@ methods.ensureCurrent = function() {
 };
 
 // Write `text` to the tiddler (one change, one undo step: outline-undo.js) and remember it as this view's own last write
-methods.writeText = function(tiddler, text) {
-	this.recordWrite(tiddler ? (tiddler.fields.text || "") : "", text);
+methods.writeText = function(tiddler, text, others) {
+	this.recordWrite(tiddler ? (tiddler.fields.text || "") : "", text, others);
 	this.lastWritten = text;
 	this.wiki.addTiddler(new $tw.Tiddler(tiddler, {text: text}, this.wiki.getModificationFields()));
 };
@@ -780,6 +838,11 @@ methods.handleKeydown = function(event) {
 	// Idle, consumed elsewhere (AutoComplete popups listen in the capture phase), or from an element inside
 	if(!this.awake || event.defaultPrevented || event.target !== this.domNode) {
 		return;
+	}
+	// Ctrl-Shift-V (Cmd on Mac): the paste event the browser fires next takes the plain text as markdown (with
+	// md-bridge, outline-clipboard.js); the key itself is left to the browser
+	if(event.keyCode === 86 && event.shiftKey && (event.ctrlKey || event.metaKey) && !event.altKey) {
+		this.notePasteMarkdown();
 	}
 	// An open block menu takes its keys; any other key closes it and acts as usual
 	if(this.menu) {

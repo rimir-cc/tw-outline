@@ -318,6 +318,62 @@ describe("outline edit", function() {
 		});
 	});
 
+	describe("inline", function() {
+		// Externalize, then inline the reference again with the externalized source
+		function roundTrip(text, sources, title) {
+			var m = build(text),
+				ids = sources.map(function(src) { return idOf(m, src); }),
+				ext = fmt.externalize(text, m, ids, title || "X"),
+				m2 = build(ext.text),
+				id = model.findUnit(m2, ext.select, ext.kind),
+				ref = fmt.inlineRef(ext.text, m2, id),
+				r = fmt.inline(ext.text, m2, id, ext.source);
+			return {ext: ext, ref: ref, r: r, m: m2, id: id};
+		}
+
+		it("puts an externalized part back exactly as it was (blocks, sections, list ranges, sub-items, widgets)", function() {
+			[["a\n\nb\n\nc", ["b"]], ["p\n\n! H\n\nx\n\n!! S\n\ny\n\n! I", ["! H"]],
+				["p\n\n* a\n* b\n** b1\n* c\n* d", ["* b", "* c"]], ["p\n\n* a\n* b\n* c", ["* a", "* b"]],
+				["* a\n** a1\n*** x\n** a2\n** a3\n* b", ["** a1", "** a2"]], ["* a\n** a1\n** a2\n* b", ["** a1", "** a2"]],
+				["* a\n*** x\n** y\n* b", ["*** x", "** y"]], ["* a\n*# n1\n*# n2", ["*# n1"]],
+				["*** x\n* y\n\np", ["*** x", "* y"]], ["<div>\n\nq\n\n</div>", ["q"]]].forEach(function(c) {
+				var t = roundTrip(c[0], c[1]);
+				expect(c[0] + " -> " + t.r.text).toBe(c[0] + " -> " + c[0]);
+				expect(t.ref.title).toBe("X");
+				expect(c[0] + " guard " + model.checkOp($tw.wiki, t.m, t.id, "inline", t.r.text, "T", t.r)).toBe(c[0] + " guard true");
+			});
+			var w = roundTrip("* a\n* b\n* c", ["* b"], "A|B/parts/part1");
+			expect(w.ref.title).toBe("A|B/parts/part1");
+			expect(w.r.text).toBe("* a\n* b\n* c");
+			expect(roundTrip("a\n\nb", ["b"], "A|B/parts/part1").r.text).toBe("a\n\nb");
+		});
+
+		it("a hand-written {{X}} line takes X's text; lists join a neighbouring list", function() {
+			var text = "p\n\n{{X}}\n\nq", m = build(text), id = idOf(m, "{{X}}");
+			expect(fmt.inline(text, m, id, "one\n\ntwo\n").text).toBe("p\n\none\n\ntwo\n\nq");
+			var l = "* a\n\n{{X}}\n\n* d", ml = build(l);
+			expect(fmt.inline(l, ml, idOf(ml, "{{X}}"), "* b\n* c").text).toBe("* a\n* b\n* c\n* d");
+			// An empty target: the line goes
+			expect(fmt.inline(text, m, id, "").text).toBe("p\n\nq");
+		});
+
+		it("only plain references: no fields, indexes, templates, inline transclusions or items without a block part", function() {
+			var text = "{{X!!f}}\n\n{{X##i}}\n\n{{X||T}}\n\n<$transclude $tiddler=\"X\" $field=\"f\"/>\n\n* a {{X}}\n* b\n\n" +
+					"<$transclude tiddler='X' mode=\"block\"/>\n",
+				m = build(text);
+			["{{X!!f}}", "{{X##i}}", "{{X||T}}", "<$transclude $tiddler=\"X\" $field=\"f\"/>", "* a {{X}}", "* b"].forEach(function(s) {
+				expect(s + " " + fmt.inlineRef(text, m, idOf(m, s))).toBe(s + " null");
+			});
+			expect(fmt.inlineRef(text, m, idOf(m, "<$transclude tiddler='X' mode=\"block\"/>")).title).toBe("X");
+		});
+
+		it("a part on an item's line needs items only: otherwise it is not inlined", function() {
+			var text = "* a <$transclude $tiddler=\"X\" $mode=\"block\"/>", m = build(text);
+			expect(fmt.inline(text, m, idOf(m, text), "para")).toBeNull();
+			expect(fmt.inline(text, m, idOf(m, text), "* x\n\n* y").text).toBe("* a\n** x\n** y");
+		});
+	});
+
 	describe("typed blocks", function() {
 		var blockTypes = require("$:/plugins/rimir/outline/block-types.js"),
 			types = OWN.concat([{name: "graphviz", caption: "Graphviz graph", badge: "graphviz",

@@ -225,6 +225,8 @@ OutlineWidget.prototype.execute = function() {
 	this.rangeAnchor = -1;
 	this.selectedNodes = [];
 	this.selectionBox = null;
+	// The hidden field of a Ctrl-Shift-V paste (outline-clipboard.js openPasteCatcher)
+	this.pasteCatcher = null;
 	this.carryBand = null;
 	this.menu = null;
 	this.editor = null;
@@ -414,6 +416,10 @@ OutlineWidget.prototype.clearStamps = function() {
 		d.node.removeAttribute("data-ol-diagram");
 	});
 	this.diagrams = [];
+	$tw.utils.each(this.parts, function(node) {
+		node.removeAttribute("data-ol-part");
+	});
+	this.parts = [];
 };
 
 /*
@@ -421,15 +427,24 @@ Diagram transclusions: transclude widgets below the body whose target tiddler is
 content type (block-types.js), inline inside a unit ({{...}} in a list item) or a block-level transclusion unit. Their
 first element gets data-ol-diagram-target (and, for a transclusion unit itself, data-ol-diagram). They are no units of
 their own. Only the host's own content is searched: a diagram inside another transcluded tiddler belongs to that one. Fills this.diagrams = [{title, node, id}] (id: the unit whose element contains it).
+Parts: any other transclusion of a whole tiddler inside a unit (an externalized part on its parent item's line) gets
+data-ol-part on its elements (orange frame while the unit is selected; Shift-Enter on the unit opens it). Not for a
+transclusion unit itself or an item that is only a transclusion (those are framed already). Fills this.parts.
 */
 OutlineWidget.prototype.mapDiagrams = function() {
 	var self = this,
 		wiki = this.wiki,
-		body = this.findBodyTransclude(this),
-		types = blockTypes.getBlockTypes(wiki);
+		body = this.findBodyTransclude(this);
 	this.diagrams = [];
-	if(!body || !types.some(function(t) { return t.behaviour === "typed"; })) {
+	this.parts = [];
+	if(!body) {
 		return;
+	}
+	function owner(node) {
+		while(node && !(node.getAttribute && node.getAttribute("data-ol-id") !== null && node.getAttribute("data-ol-id") !== undefined)) {
+			node = node.parentNode;
+		}
+		return node && node !== self.domNode ? node : null;
 	}
 	function walk(widget) {
 		$tw.utils.each(widget.children, function(child) {
@@ -440,23 +455,34 @@ OutlineWidget.prototype.mapDiagrams = function() {
 				tiddler = title && wiki.getTiddler(title),
 				node = tiddler && blockTypes.typeForContentType(wiki, tiddler.fields.type) ? elementNodes(child)[0] : null;
 			if(node) {
-				var owner = node;
-				while(owner && !(owner.getAttribute && owner.getAttribute("data-ol-id") !== null && owner.getAttribute("data-ol-id") !== undefined)) {
-					owner = owner.parentNode;
-				}
-				if(owner && owner !== self.domNode) {
+				var o = owner(node);
+				if(o) {
 					node.setAttribute("data-ol-diagram-target", title);
-					if(owner === node) {
+					if(o === node) {
 						node.setAttribute("data-ol-diagram", "yes");
 					}
-					self.diagrams.push({title: title, node: node, id: parseInt(owner.getAttribute("data-ol-id"), 10)});
+					self.diagrams.push({title: title, node: node, id: parseInt(o.getAttribute("data-ol-id"), 10)});
 				}
+			} else if(title && title !== self.tiddlerTitle) {
+				self.markPart(child, title, owner);
 			} else if(!isForeign(child, self.tiddlerTitle)) {
 				walk(child);
 			}
 		});
 	}
 	walk(body);
+};
+
+// Mark the elements of transclusion widget `widget` of tiddler `title` as a part of the unit that contains them
+OutlineWidget.prototype.markPart = function(widget, title, owner) {
+	var self = this;
+	$tw.utils.each(elementNodes(widget), function(node) {
+		var o = owner(node);
+		if(o && o !== node && !o.getAttribute("data-ol-only-transclusion")) {
+			node.setAttribute("data-ol-part", title);
+			self.parts.push(node);
+		}
+	});
 };
 
 // Diagram transclusions inside unit `id` (see mapDiagrams): [{title, node}]

@@ -3,7 +3,7 @@
     "description": "Outline mode: select, edit, move and indent blocks of a wikitext tiddler in its rendered view",
     "name": "outline",
     "author": "rimir",
-    "version": "0.0.25",
+    "version": "0.0.26",
     "core-version": ">=5.4.0",
     "source": "https://github.com/rimir-cc/tw-outline",
     "plugin-type": "plugin",
@@ -11,6 +11,7 @@
     "dependents": "",
     "soft-dependents": [
         "$:/plugins/rimir/doc-template",
-        "$:/plugins/rimir/theme"
+        "$:/plugins/rimir/theme",
+        "$:/plugins/rimir/md-bridge"
     ]
 }

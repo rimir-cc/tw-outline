@@ -840,6 +840,124 @@ exports.externalize = function(text, model, ids, title) {
 	};
 };
 
+// Attributes of a plain reference: the tiddler and the mode, nothing else (no field, index or template)
+var PLAIN_ATTRIBUTES = {"$tiddler": "tiddler", "tiddler": "tiddler", "$mode": "mode", "mode": "mode"},
+	WIDGET_AT_END = /[ \t]*(<\$transclude\b(?:[^>"']|"[^"]*"|'[^']*')*\/>)[ \t]*$/,
+	ATTRIBUTE = /\s+(\$?[\w\-]+)\s*=\s*(?:"""([\s\S]*?)"""|"([^"]*)"|'([^']*)'|\[\[([^\]]*)\]\]|([^\s\/>"']+))/g;
+
+/*
+A plain reference to a whole tiddler, {title, mode} ("block" or ""), or null: {{title}} (no !!, ## or ||) or a
+transclude widget with only $tiddler and $mode.
+*/
+function plainReference(source) {
+	var braces = /^\{\{([^{}|]+)\}\}$/.exec(source);
+	if(braces) {
+		return /!!|##/.test(braces[1]) ? null : {title: braces[1].trim(), mode: "block"};
+	}
+	var widget = /^<\$transclude\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/>$/.exec(source);
+	if(!widget) {
+		return null;
+	}
+	var attrs = widget[1], found = {}, consumed = 0, m;
+	ATTRIBUTE.lastIndex = 0;
+	while((m = ATTRIBUTE.exec(attrs))) {
+		if(m.index !== consumed || !PLAIN_ATTRIBUTES[m[1]]) {
+			return null;
+		}
+		found[PLAIN_ATTRIBUTES[m[1]]] = [m[2], m[3], m[4], m[5], m[6]].filter(function(v) { return v !== undefined; })[0];
+		consumed = ATTRIBUTE.lastIndex;
+	}
+	return consumed === attrs.length && found.tiddler ? {title: found.tiddler, mode: found.mode || ""} : null;
+}
+
+/*
+Inline (outline-keys inlineSelected), the way back from Externalize: unit `id` is a transclusion line with a plain
+reference ({{X}}, <$transclude $tiddler="X"/>), or a list item whose line ends with a plain block transclusion (an
+externalized part: X's items are its sub-items). Returns {title, from, to, item} (`from`-`to`: the reference in the
+text; `item`: the part of an item's line), or null.
+*/
+exports.inlineRef = function(text, model, id) {
+	var u = model.units[id];
+	if(!u) {
+		return null;
+	}
+	if(u.kind === "transclusion") {
+		var ref = plainReference(text.substring(u.start, u.end).trim());
+		return ref ? {title: ref.title, from: u.start, to: u.end, item: false} : null;
+	}
+	if(u.kind === "item") {
+		var line = text.substring(u.start, u.end),
+			m = WIDGET_AT_END.exec(line),
+			part = m ? plainReference(m[1]) : null;
+		return part && part.mode === "block" ? {title: part.title, from: u.start + m.index, to: u.end, item: true} : null;
+	}
+	return null;
+};
+
+/*
+Returns {text, select, kind, removed, added} with the reference of unit `id` (inlineRef) replaced by `source`, the
+referenced tiddler's text, or null. A transclusion line: the source in its place; a list on either side joins a list
+next to it (no blank lines between list lines, as before Externalize). An item's part: the source's lines become the
+item's first sub-items (each gets the item's marker in front: the reverse of Externalize's shift); the source must be
+list lines only. removed/added for the model guard (checkOp "inline": lists are left out, they join).
+*/
+exports.inline = function(text, model, id, source) {
+	var ref = exports.inlineRef(text, model, id);
+	if(!ref) {
+		return null;
+	}
+	var u = model.units[id],
+		nl = utils.eol(text),
+		body = (source || "").replace(/^(?:[ \t]*\r?\n)+/, "").replace(/\s+$/, ""),
+		lines = body ? body.split(/\r?\n/) : [],
+		isItem = function(line) { return !!line && outlineModel.MARKER_CHARS.indexOf(line.charAt(0)) !== -1; },
+		addedUnits = function(shift) {
+			return outlineModel.buildModel($tw.wiki, body).units.filter(function(x) { return x.kind !== "list"; })
+				.map(function(x) { return {kind: x.kind, level: x.level + (x.kind === "item" ? shift : 0)}; });
+		};
+	if(ref.item) {
+		var items = lines.filter(function(line) { return /\S/.test(line); });
+		if(!items.every(isItem)) {
+			return null;
+		}
+		var sub = items.map(function(line) { return nl + u.marker + line; }).join("");
+		return {
+			text: text.substring(0, ref.from) + sub + text.substring(ref.to),
+			select: u.start,
+			kind: "item",
+			removed: [],
+			added: addedUnits(u.level)
+		};
+	}
+	var before = text.substring(0, ref.from),
+		after = text.substring(ref.to),
+		lastLine = function(s) { var l = s.replace(/\s+$/, "").split(/\r?\n/); return l[l.length - 1]; },
+		firstLine = function(s) { return s.replace(/^\s+/, "").split(/\r?\n/)[0]; };
+	if(!body) {
+		// Nothing to put in: the line goes, the blocks around it stay set apart
+		var head = before.replace(/\s+$/, ""),
+			tail = after.replace(/^\s+/, ""),
+			gap = head && tail ? nl + nl : "";
+		return {text: head + gap + tail, select: tail ? head.length + gap.length : 0, kind: "", removed: [id], added: []};
+	}
+	if(isItem(lines[0]) && isItem(lastLine(before))) {
+		before = before.replace(/\s+$/, "") + nl;
+	}
+	if(isItem(lines[lines.length - 1]) && isItem(firstLine(after))) {
+		after = nl + after.replace(/^\s+/, "");
+	} else if(!/\S/.test(after)) {
+		after = "";
+	}
+	var added = addedUnits(0);
+	return {
+		text: before + body + after,
+		select: before.length,
+		kind: added.length ? added[0].kind : "",
+		removed: [id],
+		added: added
+	};
+};
+
 /*
 The clip of a range of siblings: the source from the first unit's start to the last one's subtree end; kind "items"
 when they are items, "heading" when they are headings, else "block".

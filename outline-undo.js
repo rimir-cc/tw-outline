@@ -14,6 +14,11 @@ Undo writes `before` back, redo writes `after` again, each only while the tiddle
 (after resp. before). Any other text means it changed outside the outline: the history no longer fits and is
 dropped, nothing is written.
 
+A step can also make or delete other tiddlers (Externalize makes a part, Inline deletes it): `others`
+[{title, before, after}], each the tiddler's fields as strings before and after the step, or null when it did not
+exist. Undo puts `before` back and redo `after`, each only while that tiddler is still as the step left it (same text,
+or still missing); one changed since stays as it is.
+
 undoGroup(fn) runs fn so that all its writes form one step (a split saves the edited item and then adds the new one).
 
 \*/
@@ -66,18 +71,26 @@ methods.applySnapshot = function(sel) {
 	}
 };
 
-// Record a write of the outline (called by writeText before the write)
-methods.recordWrite = function(before, after) {
+// The fields of tiddler `title` as strings (for an undo step's `others`), or null when it does not exist
+methods.tiddlerSnapshot = function(title) {
+	var tiddler = this.wiki.getTiddler(title);
+	return tiddler ? tiddler.getFieldStrings() : null;
+};
+
+// Record a write of the outline (called by writeText before the write); `others`: see above
+methods.recordWrite = function(before, after, others) {
 	if(before === after) {
 		return;
 	}
+	others = others || [];
 	var state = this.readUndo(),
 		top = state.undo[state.undo.length - 1],
 		group = this.undoGroupState;
 	if(group && group.started && top && top.after === before) {
 		top.after = after;
+		top.others = (top.others || []).concat(others);
 	} else {
-		state.undo.push({before: before, after: after, sel: this.selectionSnapshot()});
+		state.undo.push({before: before, after: after, sel: this.selectionSnapshot(), others: others});
 		var depth = parseInt(this.wiki.getTiddlerText(DEPTH, ""), 10);
 		depth = isNaN(depth) || depth < 1 ? DEFAULT_DEPTH : depth;
 		if(state.undo.length > depth) {
@@ -148,8 +161,27 @@ methods.undoStep = function(back) {
 	var text = back ? entry.before : entry.after;
 	this.lastWritten = text;
 	this.wiki.addTiddler(new $tw.Tiddler(tiddler, {text: text}, this.wiki.getModificationFields()));
+	this.restoreOthers(entry.others, back);
 	this.applySnapshot(back ? entry.sel : (entry.redoSel || entry.sel));
 	return true;
+};
+
+// The other tiddlers of an undo step (back) or a redo: each one as it was, while it is still as the step left it
+methods.restoreOthers = function(others, back) {
+	var wiki = this.wiki;
+	$tw.utils.each(others || [], function(other) {
+		var left = back ? other.after : other.before,
+			wanted = back ? other.before : other.after,
+			now = wiki.getTiddler(other.title);
+		if(left ? !now || (now.fields.text || "") !== (left.text || "") : !!now) {
+			return;
+		}
+		if(wanted) {
+			wiki.addTiddler(new $tw.Tiddler(wanted));
+		} else if(now) {
+			wiki.deleteTiddler(other.title);
+		}
+	});
 };
 
 exports.install = function(proto) {

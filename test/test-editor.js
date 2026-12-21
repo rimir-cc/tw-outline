@@ -937,7 +937,82 @@ describe("outline editor", function() {
 				expect(r.widget.units[r.widget.selectedId].unit.kind).toBe("transclusion");
 				r.widget.undoStep(true);
 				expect(r.wiki.getTiddlerText("T")).toBe("a\n\nb\n\nc");
-				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(true);
+				// Undo also takes the new tiddler away, redo makes it again
+				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(false);
+				r.widget.undoStep(false);
+				expect(r.wiki.getTiddlerText("T")).toBe("a\n\n{{T/parts/part1}}");
+				expect(r.wiki.getTiddlerText("T/parts/part1")).toBe("b\n\nc");
+			});
+
+			it("undo of externalize keeps the new tiddler when it was changed since", function() {
+				var r = render("a\n\nb");
+				r.widget.select(r.idOf("b"));
+				r.widget.externalizeSelected();
+				r.wiki.addTiddler(new $tw.Tiddler(r.wiki.getTiddler("T/parts/part1"), {text: "b changed"}));
+				r.widget.undoStep(true);
+				expect(r.wiki.getTiddlerText("T")).toBe("a\n\nb");
+				expect(r.wiki.getTiddlerText("T/parts/part1")).toBe("b changed");
+			});
+
+			function inlineEntry(r, source) {
+				r.widget.select(r.idOf(source));
+				return (r.widget.menuEntries(r.idOf(source)) || []).filter(function(e) { return e.action === "inline"; })[0];
+			}
+
+			it("inline from the block menu: the reference becomes the part's text, the part goes; undo brings both back", function() {
+				var r = render("* a\n\n{{Part 7}}\n\n* d", [{title: "Part 7", text: "* b\n* c", caption: "Part", note: "kept"}]),
+					entry = inlineEntry(r, "{{Part 7}}");
+				expect(entry.group).toBe("group-more");
+				press(r, 13, {alt: true});
+				r.widget.setMenuActive(r.widget.menu.entries.findIndex(function(e) { return e.action === "inline"; }));
+				press(r, 13);
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n* b\n* c\n* d");
+				expect(r.wiki.tiddlerExists("Part 7")).toBe(false);
+				r.refresh();
+				expect(r.widget.units[r.widget.selectedId].unit.kind).toBe("item");
+				r.widget.undoStep(true);
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n\n{{Part 7}}\n\n* d");
+				var p = r.wiki.getTiddler("Part 7");
+				expect(p.fields.text).toBe("* b\n* c");
+				expect(p.fields.note).toBe("kept");
+				expect(p.fields.caption).toBe("Part");
+				r.widget.undoStep(false);
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n* b\n* c\n* d");
+				expect(r.wiki.tiddlerExists("Part 7")).toBe(false);
+			});
+
+			it("inline of an externalized part on an item's line: its items become the item's sub-items again", function() {
+				var r = render("* a\n** a1\n** a2\n* b");
+				r.widget.select(r.idOf("** a1"));
+				r.widget.externalizeSelected();
+				r.refresh();
+				expect(r.wiki.getTiddlerText("T")).toBe("* a <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>\n** a2\n* b");
+				r.widget.select(r.idOf("* a <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>"));
+				expect(r.widget.inlineSelected()).toBe(true);
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n** a1\n** a2\n* b");
+				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(false);
+			});
+
+			it("inline keeps the part when something else still uses it (another tiddler, a second reference, a link, tags)", function() {
+				[[[{title: "Part 7", text: "p"}, {title: "O", text: "{{Part 7}}"}], "para\n\n{{Part 7}}"],
+					[[{title: "Part 7", text: "p"}, {title: "O", text: "see [[Part 7]]"}], "para\n\n{{Part 7}}"],
+					[[{title: "Part 7", text: "p"}], "para\n\n{{Part 7}}\n\n{{Part 7}}"],
+					[[{title: "Part 7", text: "p", tags: "t"}], "para\n\n{{Part 7}}"]].forEach(function(c, i) {
+					var r = render(c[1], c[0]);
+					r.widget.select(r.idOf("{{Part 7}}"));
+					expect(r.widget.inlineSelected()).toBe(true);
+					expect(i + ": " + r.wiki.getTiddlerText("T")).toBe(i + ": " + c[1].replace("{{Part 7}}", "p"));
+					expect(i + ": " + r.wiki.tiddlerExists("Part 7")).toBe(i + ": true");
+				});
+			});
+
+			it("no inline entry for a missing, non-wikitext or field target, nor for an item without a block part", function() {
+				var r = render("{{M}}\n\n{{J}}\n\n{{Part 7!!f}}\n\n* a {{Part 7}}\n* b\n\n{{Part 7}}",
+					[{title: "J", type: "application/json", text: "{}"}, {title: "Part 7", text: "p", f: "x"}]);
+				["{{M}}", "{{J}}", "{{Part 7!!f}}", "* a {{Part 7}}", "* b"].forEach(function(s) {
+					expect(s + " " + !!inlineEntry(r, s)).toBe(s + " false");
+				});
+				expect(!!inlineEntry(r, "{{Part 7}}")).toBe(true);
 			});
 
 			it("externalize writes nothing when the result fails the model guard", function() {

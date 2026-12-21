@@ -7,4 +7,7 @@ list: outline-edit outline-add outline-menu outline-delete outline-open outline-
 <tr><td class="rr-ol-keys-key"><kbd>Ctrl-C</kbd></td><td>copy the selected block with its children</td></tr>
 <tr><td class="rr-ol-keys-key"><kbd>Ctrl-X</kbd></td><td>cut it (no question; undo brings it back)</td></tr>
 <tr><td class="rr-ol-keys-key"><kbd>Ctrl-V</kbd></td><td>paste after the selected block, levels adapted</td></tr>
+<%if [[$:/plugins/rimir/md-bridge]is[tiddler]] %>
+<tr><td class="rr-ol-keys-key"><kbd>Ctrl-Shift-V</kbd></td><td>paste markdown after the selected block (md-bridge); Ctrl-C copies markdown as plain text</td></tr>
+<%endif%>
 </tbody></table>
