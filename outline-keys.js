@@ -1048,7 +1048,7 @@ function inControl(node, root) {
 
 /*
 Idle: only Ctrl-Click (Cmd-Click) on the outline does something, outside links, buttons and form controls: it wakes the outline and
-selects the clicked unit. Awake: click on a transclusion marker opens its target. Click on a stamped element selects
+selects the clicked unit; in a tiddler without units it opens the editor for a first bullet. Awake: click on a transclusion marker opens its target. Click on a stamped element selects
 its unit and focuses the container. Clicks inside the editor host are left to the editor.
 */
 methods.handleClick = function(event) {
@@ -1071,6 +1071,11 @@ methods.handleClick = function(event) {
 		var woken = this.unitIdAt(node);
 		if(woken !== -1) {
 			this.select(woken);
+		}
+		// A tiddler without units: start writing a first bullet right away
+		if(woken === -1 && !this.hasSelectable() &&
+			this.startEdit(-1, {isNew: true, blockType: "bulleted", where: "end"})) {
+			return;
 		}
 		focus(this.domNode);
 		return;

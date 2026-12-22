@@ -649,13 +649,14 @@ describe("outline widget", function() {
 			expect(r.widget.awake).toBe(false);
 		});
 
-		it("an idle empty tiddler shows a hint to Ctrl-Click; the click wakes it and the hint turns into the awake one", function() {
+		it("an idle empty tiddler shows a hint to Ctrl-Click; the click wakes it, opens a first bullet and the hint turns into the awake one", function() {
 			var idleText = $tw.wiki.getTiddlerText("$:/plugins/rimir/outline/language/block/empty-idle-hint"),
 				awakeText = $tw.wiki.getTiddlerText("$:/plugins/rimir/outline/language/block/empty-hint");
 			expect(idleText).toContain("Ctrl-Click");
 			var wiki = makeWiki([{title: "T", text: ""},
 					{title: "$:/plugins/rimir/outline/language/block/empty-idle-hint", text: idleText},
-					{title: "$:/plugins/rimir/outline/language/block/empty-hint", text: awakeText}]),
+					{title: "$:/plugins/rimir/outline/language/block/empty-hint", text: awakeText},
+					$tw.wiki.getTiddler("$:/plugins/rimir/outline/blocktypes/bulleted").fields]),
 				r = renderIdle(wiki, "T"),
 				hint = r.widget.emptyHint;
 			expect(hint).not.toBe(null);
@@ -664,6 +665,13 @@ describe("outline widget", function() {
 			expect(ev.prevented).toBe(true);
 			expect(r.widget.awake).toBe(true);
 			expect(r.widget.emptyHintText).toBe(awakeText);
+			// The click opens the editor for a first bullet at the end of the text
+			expect(r.widget.editor).not.toBe(null);
+			expect(r.widget.editor.isNew).toBe(true);
+			expect(r.widget.editor.blockType).toBe("bulleted");
+			expect(r.widget.editor.where).toBe("end");
+			r.widget.cancelEdit();
+			expect(r.widget.editor).toBe(null);
 			r.widget.sleep();
 			expect(r.widget.emptyHintText).toBe(idleText);
 			// Pragma or comment only: no units either; a tiddler with content has no idle hint

@@ -384,7 +384,7 @@ OutlineWidget.prototype.updateModel = function() {
 
 /*
 A tiddler without units (empty, or only whitespace and comments) has nothing to select. Awake, a hint says that Enter
-writes a first paragraph and Alt-Enter offers the block types. Idle, a hint says to Ctrl-Click it: without it the
+writes a first paragraph and Alt-Enter offers the block types. Idle, a hint says to Ctrl-Click it (which starts a first bullet): without it the
 outline has no height and nothing to click. Not part of the body's widget tree; hidden while editing.
 */
 OutlineWidget.prototype.showEmptyHint = function() {
