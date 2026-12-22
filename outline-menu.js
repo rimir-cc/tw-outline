@@ -33,7 +33,8 @@ var dom = require("$:/plugins/rimir/outline/dom-utils.js"),
 
 var LABEL_PREFIX = "$:/plugins/rimir/outline/language/block/",
 	KEY = {up: 38, down: 40, left: 37, right: 39, home: 36, end: 35, enter: 13, escape: 27},
-	QUICK_DELETE = "$:/config/rimir/outline/quick-delete-items";
+	QUICK_DELETE = "$:/config/rimir/outline/quick-delete-items",
+	EXTERNALIZE_AS = "$:/tags/rimir/outline/ExternalizeAs";
 
 var methods = {};
 
@@ -74,12 +75,36 @@ methods.menuEntries = function(id) {
 	// Last: Alt-Enter, Enter keeps inserting a paragraph
 	if(adapter.canExternalize && adapter.canExternalize(this.model, this.rangeIds())) {
 		entries.push({group: "group-more", action: "externalize", text: this.label("externalize")});
+		entries = entries.concat(this.externalizeAsEntries());
 	}
 	if(this.rangeIds().length === 1 && this.inlineTarget(id) && adapter.inline(this.model.text, this.model, id,
 		this.wiki.getTiddlerText(this.inlineTarget(id), ""))) {
 		entries.push({group: "group-more", action: "inline", text: this.label("inline")});
 	}
 	return entries;
+};
+
+/*
+"Externalize as …" entries: one per value of the `entries` filter of each tiddler tagged
+$:/tags/rimir/outline/ExternalizeAs (in tag order), labelled by its `caption` (wikitext, rendered as plain text), left
+out where its optional `applies` filter is empty; both see <<entry>> and <<host>>.
+*/
+methods.externalizeAsEntries = function() {
+	var self = this,
+		wiki = this.wiki,
+		out = [];
+	wiki.filterTiddlers("[all[shadows+tiddlers]tag[" + EXTERNALIZE_AS + "]!has[draft.of]]").forEach(function(title) {
+		var fields = wiki.getTiddler(title).fields;
+		wiki.filterTiddlers(fields.entries || "", self).forEach(function(value) {
+			var vars = {entry: value, host: self.tiddlerTitle};
+			if(fields.applies && !wiki.filterTiddlers(fields.applies, self.makeFakeWidgetWithVariables(vars)).length) {
+				return;
+			}
+			out.push({group: "group-more", action: "externalize-as", contributor: title, entry: value,
+				text: wiki.renderText("text/plain", "text/vnd.tiddlywiki", fields.caption || value, {variables: vars}).trim()});
+		});
+	});
+	return out;
 };
 
 // "Add to this item" entries: the types with the item context (a diagram tiddler or a template, see startTargetEdit)
@@ -304,8 +329,10 @@ methods.runMenuEntry = function(index) {
 	dom.focus(this.domNode);
 	if(entry.action === "externalize") {
 		this.externalizeSelected();
+	} else if(entry.action === "externalize-as") {
+		this.externalizeAs(entry.contributor, entry.entry);
 	} else if(entry.action === "inline") {
-		this.inlineSelected();
+		this.inlineSelected(entry.arg);
 	} else if(entry.action === "add") {
 		this.startTargetEdit(id, {isNew: true, typeName: entry.type});
 	} else if(entry.action === "edit-target") {

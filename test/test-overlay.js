@@ -257,6 +257,15 @@ describe("outline overlay", function() {
 		expect(r.widget.isHelpOpen()).toBe(false);
 	});
 
+	it("addons tagged $:/tags/rimir/outline/OverlayBar render in the bar for the target (currentTiddler) with the host in scope (rr-ol-overlay-from)", function() {
+		var addon = {title: "Addon", tags: "$:/tags/rimir/outline/OverlayBar",
+				text: "<span class=\"addon-probe\"><$text text={{{ [<currentTiddler>] [<rr-ol-overlay-from>] +[join[|]] }}}/></span>"},
+			r = opened("p\n\n{{X}}", [X, addon]),
+			bar = byClass(r.widget.overlay.element, "rr-ol-overlay-bar")[0],
+			probe = byClass(bar, "addon-probe")[0];
+		expect(probe && probe.textContent).toBe("X|T");
+	});
+
 	it("the overlay keeps its own selection, edit and help state: a story view of the target is not touched", function() {
 		var r = render("p\n\n{{X}}", [X, {title: SEL + "X", start: "5", index: "1", kind: "item"}]);
 		var id = r.idOf(r.widget, "{{X}}");

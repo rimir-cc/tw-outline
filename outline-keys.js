@@ -35,6 +35,8 @@ var formats = require("$:/plugins/rimir/outline/formats.js"),
 	scrollIntoView = dom.scrollIntoView;
 
 var SELECTION_PREFIX = "$:/temp/rimir/outline/selection/",
+	// The title an Externalize-as contributor writes into: CREATED_PREFIX + this tiddler (externalizeAs)
+	CREATED_PREFIX = "$:/temp/rimir/outline/created/",
 	// The outline inside an overlay keeps its own state (selection, edit buffer, key overview) under this prefix: a
 	// story view of the same tiddler is not woken or changed by it
 	OVERLAY_STATE_PREFIX = "$:/temp/rimir/outline/overlay/",
@@ -673,11 +675,106 @@ methods.externalizeSelected = function() {
 };
 
 /*
-Inline the selected unit (block menu), the way back from Externalize: a plain reference to a wikitext tiddler X (a
-{{X}} line, or an externalized part at the end of an item's line) is replaced by X's text (the adapter's inline). X is
-deleted when nothing else uses it (inlineDeletes). One write (one undo step: undo brings X back, redo deletes it again).
+Externalize as … (block menu, outline-menu externalizeAsEntries): like externalizeSelected, but contributor tiddler
+`contributor` (tagged $:/tags/rimir/outline/ExternalizeAs) makes the new tiddler. Its optional `prepare` field, then its
+text (action wikitext, two separate runs: the second renders after the first wrote) run with
+<<host>> (this tiddler), <<part-text>> (the externalized text), <<part-caption>> (the text's first line as plain
+text), <<entry>> and <<created-state>>: it must create the tiddler and write its title into the text of
+<<created-state>>. Every tiddler the actions add, change or delete (outside $:/temp/ and $:/state/, this tiddler left
+out) goes into the undo step, so undo takes back all of it (kind's auto-children too). Nothing created, or a result
+that fails the model guard: nothing is written and what the actions wrote is taken back.
 */
-methods.inlineSelected = function() {
+methods.externalizeAs = function(contributor, entry) {
+	var adapter = this.getAdapter(),
+		item = this.wiki.getTiddler(contributor);
+	if(this.selectedId === -1 || this.isReadOnly() || this.editor || !adapter || !adapter.externalize || !item ||
+		!this.ensureCurrent()) {
+		return false;
+	}
+	var ids = this.rangeIds(),
+		tiddler = this.wiki.getTiddler(this.tiddlerTitle),
+		text = tiddler ? (tiddler.fields.text || "") : "",
+		draft = tiddler ? adapter.externalize(text, this.model, ids, "-") : null;
+	if(!draft) {
+		return true;
+	}
+	var state = CREATED_PREFIX + this.tiddlerTitle,
+		firstLine = draft.source.split(/\r?\n/)[0],
+		vars = {
+			host: this.tiddlerTitle,
+			"part-text": draft.source,
+			"part-caption": this.wiki.renderText("text/plain", "text/vnd.tiddlywiki", firstLine).trim(),
+			entry: entry,
+			"created-state": state
+		},
+		self = this,
+		touched = this.recordWrites(function() {
+			self.wiki.deleteTiddler(state);
+			// Optional first phase: a draft written here is there when the main actions render (their attributes are
+			// computed before any of them runs)
+			if(item.fields.prepare) {
+				self.invokeActionString(item.fields.prepare, self, null, vars);
+			}
+			self.invokeActionString(item.fields.text || "", self, null, vars);
+		}),
+		title = this.wiki.getTiddlerText(state, "").trim(),
+		result = title && this.wiki.tiddlerExists(title) ? adapter.externalize(text, this.model, ids, title) : null;
+	this.wiki.deleteTiddler(state);
+	if(!result || !checkOp(this.wiki, this.model, ids[0], "externalize", result.text, this.tiddlerTitle, result)) {
+		this.restoreOthers(touched, true);
+		return true;
+	}
+	this.rangeAnchor = -1;
+	this.writeText(tiddler, result.text, touched);
+	this.saveSelection(result.select, ids[0], result.kind);
+	return true;
+};
+
+/*
+Run fn and return the tiddlers it added, changed or deleted, as undo `others` [{title, before, after}] (outside
+$:/temp/ and $:/state/, this tiddler left out). Watches the wiki's addTiddler / deleteTiddler while fn runs.
+*/
+methods.recordWrites = function(fn) {
+	var wiki = this.wiki,
+		host = this.tiddlerTitle,
+		self = this,
+		before = {},
+		order = [],
+		add = wiki.addTiddler,
+		del = wiki.deleteTiddler;
+	function note(title) {
+		if(title && !(title in before) && title !== host && title.indexOf("$:/temp/") !== 0 && title.indexOf("$:/state/") !== 0) {
+			before[title] = self.tiddlerSnapshot(title);
+			order.push(title);
+		}
+	}
+	wiki.addTiddler = function(tiddler) {
+		note(tiddler instanceof $tw.Tiddler ? tiddler.fields.title : tiddler && tiddler.title);
+		return add.apply(this, arguments);
+	};
+	wiki.deleteTiddler = function(title) {
+		note(title);
+		return del.apply(this, arguments);
+	};
+	try {
+		fn();
+	} finally {
+		wiki.addTiddler = add;
+		wiki.deleteTiddler = del;
+	}
+	return order.map(function(title) {
+		return {title: title, before: before[title], after: self.tiddlerSnapshot(title)};
+	}).filter(function(o) { return JSON.stringify(o.before) !== JSON.stringify(o.after); });
+};
+
+/*
+Inline the selected unit (block menu), the way back from Externalize: a plain reference to a wikitext tiddler X (a
+{{X}} line, or an externalized part on an item's line) is replaced by X's text (the adapter's inline). X is deleted
+when nothing else uses it (inlineDeletes). When X carries fields beyond plain text (hasOwnFields: a typed note or
+task, say), the confirmation menu asks first: `choice` "delete" (only if nothing else uses it), "keep" (X stays) or
+the menu's Cancel. One write (one undo step: undo brings X back, redo deletes it again).
+*/
+methods.inlineSelected = function(choice) {
 	var adapter = this.getAdapter(),
 		id = this.selectedId;
 	if(id === -1 || this.isReadOnly() || this.editor || !adapter || !adapter.inline || !this.ensureCurrent()) {
@@ -690,7 +787,20 @@ methods.inlineSelected = function() {
 	if(!result || !checkOp(this.wiki, this.model, id, "inline", result.text, this.tiddlerTitle, result)) {
 		return true;
 	}
-	var drop = this.inlineDeletes(target, result.text),
+	var deletable = this.inlineDeletes(target, result.text);
+	// Ask only when the part could go: one that something else still uses stays anyway
+	if(!choice && deletable && this.hasOwnFields(target)) {
+		var name = this.wiki.getTiddler(target).fields.caption || target,
+			label = this.label.bind(this),
+			named = function(key) { return label(key).replace("$title$", function() { return name; }); };
+		this.showMenu(id, [
+			{group: "group-inline", action: "inline", arg: "delete", text: named("inline-delete")},
+			{group: "group-inline", action: "inline", arg: "keep", text: named("inline-keep")},
+			{group: "group-inline", action: "cancel", type: "cancel"}
+		]);
+		return true;
+	}
+	var drop = choice !== "keep" && deletable,
 		others = drop ? [{title: target, before: this.tiddlerSnapshot(target), after: null}] : [];
 	this.rangeAnchor = -1;
 	this.writeText(tiddler, result.text, others);
@@ -710,9 +820,10 @@ methods.inlineTarget = function(id) {
 	return tiddler && (type === "" || type === "text/vnd.tiddlywiki") ? ref.title : null;
 };
 
-// True when inlined tiddler `title` can go: it has no tags, and no other tiddler's text (temp and state tiddlers left
-// out) nor the new text of this one (`text`) names it. A plain text search: it also finds links and transclusions
-// in any syntax (plugins like namespace change how links parse); a mere mention keeps it too
+// True when inlined tiddler `title` can go: it has no tags, and no field of another tiddler (temp and state tiddlers
+// left out) nor of this one (its text as `text`, the new text) names it. A plain text search: it also finds links and
+// transclusions in any syntax (plugins like namespace change how links parse) and references by field (a kind ref
+// field such as parent); a mere mention keeps it too
 methods.inlineDeletes = function(title, text) {
 	var wiki = this.wiki,
 		host = this.tiddlerTitle,
@@ -722,12 +833,34 @@ methods.inlineDeletes = function(title, text) {
 		return false;
 	}
 	wiki.each(function(other, otherTitle) {
-		if(!named && otherTitle !== host && otherTitle !== title && otherTitle.indexOf("$:/temp/") !== 0 &&
-			otherTitle.indexOf("$:/state/") !== 0 && (other.fields.text || "").indexOf(title) !== -1) {
-			named = true;
+		if(named || otherTitle === title || otherTitle.indexOf("$:/temp/") === 0 || otherTitle.indexOf("$:/state/") === 0 ||
+			NOT_USES[otherTitle]) {
+			return;
 		}
+		$tw.utils.each(other.fields, function(value, field) {
+			if(!named && field !== "title" && !NOT_USE_FIELDS[field] && !(otherTitle === host && field === "text") &&
+				other.getFieldString(field).indexOf(title) !== -1) {
+				named = true;
+			}
+		});
 	});
 	return !named;
+};
+
+// Fields and tiddlers that never use a part, even when they hold its title (a timestamp title is also a date): the
+// navigation lists only show what is open
+var NOT_USE_FIELDS = {created: true, modified: true, revision: true},
+	NOT_USES = {"$:/StoryList": true, "$:/HistoryList": true};
+
+// Fields every tiddler may have: a part with only these is plain text (Inline does not ask)
+var PLAIN_FIELDS = ["title", "text", "type", "tags", "created", "modified", "creator", "modifier", "revision", "bag"];
+
+// True when tiddler `title` carries fields beyond plain text (see PLAIN_FIELDS)
+methods.hasOwnFields = function(title) {
+	var tiddler = this.wiki.getTiddler(title);
+	return !!tiddler && Object.keys(tiddler.fields).some(function(field) {
+		return PLAIN_FIELDS.indexOf(field) === -1;
+	});
 };
 
 /*

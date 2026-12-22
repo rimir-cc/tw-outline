@@ -93,7 +93,8 @@ methods.openOverlay = function(id, title) {
 		unit = this.units[id].unit,
 		element = this.document.createElement("div"),
 		typed = blockTypes.typeForContentType(this.wiki, target.fields.type),
-		variables = {"rr-ol-overlay-target": title, "rr-ol-overlay-buffer": buffer, "rr-ol-overlay-type": typed ? typed.name : ""},
+		variables = {"rr-ol-overlay-target": title, "rr-ol-overlay-buffer": buffer, "rr-ol-overlay-type": typed ? typed.name : "",
+			"rr-ol-overlay-from": this.tiddlerTitle},
 		self = this;
 	variables[HOST_VARIABLE] = "yes";
 	if(diagram) {
@@ -133,7 +134,9 @@ methods.openOverlay = function(id, title) {
 	// A mousedown on the title bar or the overlay's edge does not move the keyboard focus to this outline (below it)
 	element.addEventListener("mousedown", function(event) {
 		var o = self.overlay;
-		if(o && o.outline && !dom.isInside(event.target, o.outline.domNode)) {
+		// Title bar addons (other plugins' fields, popups, handles) keep their own mouse and focus
+		if(o && o.outline && !dom.isInside(event.target, o.outline.domNode) && !inAddon(event.target, element) &&
+			!dom.isEditable(event.target)) {
 			event.preventDefault();
 			dom.focus(o.outline.domNode);
 		}
@@ -302,3 +305,13 @@ exports.install = function(proto) {
 		proto[name] = fn;
 	});
 };
+
+// True when node is inside an overlay title bar addon (.rr-ol-overlay-addon, ui/overlay-bar) of overlay element `root`
+function inAddon(node, root) {
+	for(; node && node !== root; node = node.parentNode) {
+		if(node.getAttribute && (" " + (node.getAttribute("class") || "") + " ").indexOf(" rr-ol-overlay-addon ") !== -1) {
+			return true;
+		}
+	}
+	return false;
+}

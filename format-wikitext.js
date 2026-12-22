@@ -747,13 +747,16 @@ exports.deleteRange = function(text, model, ids) {
 
 /*
 Externalize (outline-keys externalizeSelected): units `ids` (one, or a range of siblings) move into a new tiddler `title`.
-Not for transclusion units, nor for sub-items that do not start at their parent item's first sub-item (the parent's line
-takes the reference, so the order would change).
+Not for transclusion units. A single list item: always (it keeps its line, see externalize). A range of sub-items only
+from their parent item's first sub-item (the parent's line takes the reference, so the order would change otherwise).
 */
 exports.canExternalize = function(model, ids) {
 	var first = ids.length ? model.units[ids[0]] : null;
 	if(!first || ids.some(function(id) { return !model.units[id] || model.units[id].kind === "transclusion"; })) {
 		return false;
+	}
+	if(ids.length === 1 && singleItemForm(model, first)) {
+		return true;
 	}
 	if(isSubItem(model, first)) {
 		var parent = model.units[first.parent],
@@ -778,8 +781,10 @@ Returns {text, select, kind, source, removed, added}: `source` is the units' tex
 up by their parent item's level: that many marker characters cut, so siblings of different levels keep their distance);
 in `text` it is replaced by a reference (referenceTo): sub-items lose their lines and their parent item's line ends with
 a block transclusion (it renders as the parent's nested list, before its remaining sub-items); anything else becomes a
-reference line (a list it splits becomes two). removed/added: the units that go and come (model checkOp "externalize").
-Null when not allowed (canExternalize).
+reference line (a list it splits becomes two). A single list item keeps its line with a block transclusion as its
+content (`* <$transclude $tiddler="X" $mode="block"/>`); the source is its text, a blank line, then its sub-items
+shifted up by its own level (a list right below the text). removed/added: the units that go and come (model checkOp
+"externalize"). Null when not allowed (canExternalize).
 */
 exports.externalize = function(text, model, ids, title) {
 	if(!exports.canExternalize(model, ids)) { return null; }
@@ -788,6 +793,9 @@ exports.externalize = function(text, model, ids, title) {
 		start = first.start,
 		end = last.subtreeEnd,
 		source = text.substring(start, end);
+	if(ids.length === 1 && singleItemForm(model, first)) {
+		return externalizeItem(text, model, first, title);
+	}
 	if(isSubItem(model, first)) {
 		var shift = model.units[first.parent].level;
 		ids.forEach(function(id) {
@@ -873,7 +881,8 @@ function plainReference(source) {
 /*
 Inline (outline-keys inlineSelected), the way back from Externalize: unit `id` is a transclusion line with a plain
 reference ({{X}}, <$transclude $tiddler="X"/>), or a list item whose line ends with a plain block transclusion (an
-externalized part: X's items are its sub-items). Returns {title, from, to, item} (`from`-`to`: the reference in the
+externalized part: X's items are its sub-items; when the transclusion is the item's whole content and X starts with
+a text line, that line becomes the item's text again: an externalized single bullet). Returns {title, from, to, item} (`from`-`to`: the reference in the
 text; `item`: the part of an item's line), or null.
 */
 exports.inlineRef = function(text, model, id) {
@@ -916,17 +925,21 @@ exports.inline = function(text, model, id, source) {
 				.map(function(x) { return {kind: x.kind, level: x.level + (x.kind === "item" ? shift : 0)}; });
 		};
 	if(ref.item) {
-		var items = lines.filter(function(line) { return /\S/.test(line); });
+		var items = lines.filter(function(line) { return /\S/.test(line); }),
+			// An externalized single bullet: the reference is its whole content, X starts with its text
+			own = !/\S/.test(text.substring(u.start + u.marker.length, ref.from)) && items.length && !isItem(items[0]) ?
+				items.shift() : null;
 		if(!items.every(isItem)) {
 			return null;
 		}
-		var sub = items.map(function(line) { return nl + u.marker + line; }).join("");
+		var sub = items.map(function(line) { return nl + u.marker + line; }).join(""),
+			head = own === null ? text.substring(0, ref.from) : text.substring(0, u.start) + u.marker + " " + own;
 		return {
-			text: text.substring(0, ref.from) + sub + text.substring(ref.to),
+			text: head + sub + text.substring(ref.to),
 			select: u.start,
 			kind: "item",
 			removed: [],
-			added: addedUnits(u.level)
+			added: addedUnits(u.level).filter(function(x) { return own === null || x.kind === "item"; })
 		};
 	}
 	var before = text.substring(0, ref.from),
@@ -957,6 +970,32 @@ exports.inline = function(text, model, id, source) {
 		added: added
 	};
 };
+
+// Text at the start of a line that wikitext reads as a block of its own (a list, quote, heading, table, code, ...)
+var BLOCK_START = /^(?:[*#;:>!|]|<<<|---|```|\$\$\$|@@|\\)/;
+
+// True when list item `u` can take the single-bullet form: its text would read the same as the part's first line
+function singleItemForm(model, u) {
+	return u.kind === "item" && !BLOCK_START.test(model.text.substring(u.start + u.marker.length, u.end).replace(/^[ \t]+/, ""));
+}
+
+// Externalize of one list item `u` (see externalize)
+function externalizeItem(text, model, u, title) {
+	var nl = utils.eol(text),
+		own = text.substring(u.start + u.marker.length, u.end).replace(/^[ \t]+/, ""),
+		subs = subtreeItems(model, u).filter(function(x) { return x.id !== u.id; }).map(function(x) {
+			return text.substring(x.start + u.level, x.end);
+		}),
+		source = own + (subs.length ? nl + nl + subs.join(nl) : "");
+	return {
+		text: utils.splice(text, u.start, u.subtreeEnd, u.marker + " " + exports.referenceTo(title, false, true)),
+		select: u.start,
+		kind: "item",
+		source: source,
+		removed: unitsWithin(model, u.end, u.subtreeEnd).filter(function(id) { return id !== u.id; }),
+		added: []
+	};
+}
 
 /*
 The clip of a range of siblings: the source from the first unit's start to the last one's subtree end; kind "items"

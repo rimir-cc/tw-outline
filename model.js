@@ -264,7 +264,8 @@ exports.checkOp = function(wiki, before, id, name, newText, title, result) {
 	if(name === "deleteUnit" || name === "merge" || name === "split" || name === "externalize") {
 		var removed = (result && result.removed) || [],
 			added = (result && result.added) || [];
-		return !!u && !!result && (removed.length || added.length) > 0 && signature(after.units) ===
+		// (an externalized bullet without sub-items keeps all units: only its content changes)
+		return !!u && !!result && ((removed.length || added.length) > 0 || name === "externalize") && signature(after.units) ===
 			signature(before.units.filter(function(x) { return removed.indexOf(x.id) === -1; }).concat(added));
 	}
 	if(name === "inline") {

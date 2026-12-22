@@ -175,8 +175,9 @@ The block menu's last entry (under //More//) for a unit or a range (not for tran
 
 |!Selected |!New tiddler |!In its place |
 |Blocks, headings (with their sections), a whole list, top-level items |the text as it was |a `{{title}}` line set apart by blank lines (top-level items in the middle of a list: the list renders as separate lists around it) |
-|Sub-items starting at their parent's first sub-item |the items moved up by their parent's level (`** a1` → `* a1`; siblings of different levels keep their distance: `*** x`, `** y` → `** x`, `* y`), with their sub-items |`<$transclude $tiddler="title" $mode="block"/>` at the end of the parent's line: a nested list before the parent's other sub-items |
-|Sub-items in the middle, transclusion lines |– (not offered) | |
+|A single bullet (any level, any position) |its text, a blank line, then its sub-items moved up by its own level |`* <$transclude $tiddler="title" $mode="block"/>` on its own line: the bullet stays where it is, its content comes from the new tiddler |
+|A range of sub-items starting at their parent's first sub-item |the items moved up by their parent's level (`** a1` → `* a1`; siblings of different levels keep their distance: `*** x`, `** y` → `** x`, `* y`), with their sub-items |`<$transclude $tiddler="title" $mode="block"/>` at the end of the parent's line: a nested list before the parent's other sub-items |
+|Ranges of sub-items in the middle, transclusion lines |– (not offered) | |
 
 Inside an item, an externalized part (another tiddler's content) gets an orange frame while the item is selected (`data-ol-part`); a click into it selects the item, Shift-Enter opens the part in the overlay.
 
@@ -186,9 +187,19 @@ The way back from Externalize, also for a reference written by hand: //Inline// 
 
 |!Selected |!In its place |
 |A transclusion line |X's text; a list at its start or end joins the list next to it (the blank lines Externalize put around the line go) |
-|An item with a part |X's lines as the item's first sub-items, each with the item's marker in front (`* a1` under `* a` → `** a1`); X must be list lines only |
+|An item with a part at the end of its line |X's lines as the item's first sub-items, each with the item's marker in front (`* a1` under `* a` → `** a1`); X must be list lines only |
+|An externalized single bullet (the transclusion is its whole content) |X's first line back on the bullet's line, X's list lines as its sub-items |
 
-X is deleted afterwards when nothing else names it: no tags, and neither this tiddler's new text nor any other tiddler's text (temp and state tiddlers left out) contains its title. One undo step: undo brings back the reference and X with all its fields (when it was deleted and nothing has made it again since), redo inlines and deletes again. Checked like a structural operation (the reference goes, X's units come; lists are left out as they join); otherwise nothing is written.
+X is deleted afterwards when nothing else names it: no tags, and no field of any other tiddler nor of this one (its new text, its other fields; temp and state tiddlers left out) contains its title. When X carries fields beyond plain text (anything besides title, text, type, tags, created, modified, creator, modifier, revision, bag: a typed note or task, say), Inline asks first: //Yes, delete// (only if nothing else names it), //No, keep// (the text comes back, X stays) or //Cancel//. One undo step: undo brings back the reference and X with all its fields (when it was deleted and nothing has made it again since), redo inlines and deletes again. Checked like a structural operation (the reference goes, X's units come; lists are left out as they join); otherwise nothing is written.
+
+!! Extension points for other plugins
+
+Three tags let another plugin (for example kind-outline-port) add to outline without outline knowing about it:
+
+|!Tag |!Tiddler fields |!What outline does |
+|`$:/tags/rimir/outline/ExternalizeAs` |`entries` (filter: one menu entry per value), `caption` (wikitext label, `<<entry>>` in scope), `applies` (optional filter with `<<entry>>`, `<<host>>`: empty hides the entry), `prepare` (optional action wikitext, run first: action attributes are computed before any action runs, so a draft the main actions read must be written here), text = action wikitext |Block menu entries right after //Externalize//, wherever Externalize is offered. Choosing one runs the actions with `<<host>>`, `<<part-text>>` (the text Externalize would move), `<<part-caption>>` (its first line as plain text), `<<entry>>` and `<<created-state>>`; the actions create the new tiddler and write its title into the text of `<<created-state>>`. Outline then writes the reference as Externalize does. Undo takes back everything the actions wrote (outside `$:/temp/` and `$:/state/`, the host left out); nothing created: nothing written, the actions' writes taken back |
+|`$:/tags/rimir/outline/OverlayBar` |text = wikitext |Rendered inline in the title bar of the transclusion overlay (not for diagrams), `currentTiddler` = the overlay's target, `<<rr-ol-overlay-from>>` = the tiddler the overlay opened from |
+|`$:/tags/rimir/outline/PartLabel` |text = wikitext |For every part (a transclusion of a whole other tiddler in this tiddler's own content: `{{X}}` lines, externalized bullets, parts on a bullet's line, also ones written by hand) all label tiddlers render into one `.rr-ol-part-label` at the right of the part's first element, `currentTiddler` = the part. Also while the outline is idle; a label that renders nothing is left out; it follows changes of the part and of the host. A click on it selects the bullet |
 
 !! Transclusion overlay
 

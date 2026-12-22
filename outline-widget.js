@@ -38,6 +38,9 @@ var Widget = require("$:/core/modules/widgets/widget.js").widget,
 var ONLY_TRANSCLUSION = /^\s*(?:\{\{[^{}]+\}\}|<\$transclude\b(?:[^>"']|"[^"]*"|'[^']*')*\/>)\s*$/,
 	AWAKE_CLASS = "rr-ol-awake",
 	MARKER_TIDDLER = "$:/plugins/rimir/outline/ui/transclusion-marker",
+	LABEL_TEMPLATE = "$:/plugins/rimir/outline/ui/part-label",
+	LABEL_FILTER = "[all[shadows+tiddlers]tag[$:/tags/rimir/outline/PartLabel]!has[draft.of]]",
+	LABEL_CLASS = "rr-ol-part-label",
 	EMPTY_HINT = "$:/plugins/rimir/outline/language/block/empty-hint",
 	EMPTY_IDLE_HINT = "$:/plugins/rimir/outline/language/block/empty-idle-hint",
 	LIST_TAGS = {ul: true, ol: true, dl: true, blockquote: true},
@@ -93,6 +96,7 @@ OutlineWidget.prototype.render = function(parent, nextSibling) {
 	} else {
 		this.showEmptyHint();
 	}
+	this.updateLabels(null);
 };
 
 // True when the tiddler has a selection or an open edit (their temp tiddlers): a new widget of it starts awake
@@ -232,6 +236,8 @@ OutlineWidget.prototype.execute = function() {
 	this.editor = null;
 	this.pendingContinue = null;
 	this.markerHtml = null;
+	// Part labels (updateLabels): [{title, node, element, widget, attached}]
+	this.labels = [];
 	this.lastWritten = null;
 	this.undoGroupState = null;
 	this.emptyHint = null;
@@ -250,6 +256,8 @@ OutlineWidget.prototype.refresh = function(changedTiddlers) {
 		this.closeMenu();
 		this.releaseEditor();
 		this.stopWatching();
+		var self = this;
+		$tw.utils.each(this.labels, function(label) { self.dropLabel(label); });
 		this.refreshSelf();
 		return true;
 	}
@@ -257,6 +265,7 @@ OutlineWidget.prototype.refresh = function(changedTiddlers) {
 		this.markerHtml = null;
 	}
 	var refreshed = this.refreshChildren(changedTiddlers);
+	this.updateLabels(changedTiddlers, refreshed || !!changedTiddlers[this.tiddlerTitle]);
 	if(!this.awake) {
 		// Another view of this tiddler started working on it (selection, edit): this one wakes too
 		if((changedTiddlers[this.selectionTitle()] || changedTiddlers[this.bufferTitle()]) && this.wakesItself()) {
@@ -311,6 +320,9 @@ OutlineWidget.prototype.destroy = function(options) {
 	} else if(!keepEdit) {
 		this.releaseEditor();
 	}
+	var self = this;
+	$tw.utils.each(this.labels, function(label) { self.dropLabel(label); });
+	this.labels = [];
 	Widget.prototype.destroy.call(this, options);
 };
 
@@ -332,6 +344,7 @@ OutlineWidget.prototype.rebuild = function() {
 	});
 	this.makeChildWidgets();
 	this.renderChildren(this.domNode, null);
+	this.updateLabels(null);
 	if(this.awake) {
 		this.mapUnits();
 	}
@@ -433,44 +446,139 @@ transclusion unit itself or an item that is only a transclusion (those are frame
 */
 OutlineWidget.prototype.mapDiagrams = function() {
 	var self = this,
-		wiki = this.wiki,
-		body = this.findBodyTransclude(this);
+		wiki = this.wiki;
 	this.diagrams = [];
 	this.parts = [];
-	if(!body) {
-		return;
-	}
 	function owner(node) {
 		while(node && !(node.getAttribute && node.getAttribute("data-ol-id") !== null && node.getAttribute("data-ol-id") !== undefined)) {
 			node = node.parentNode;
 		}
 		return node && node !== self.domNode ? node : null;
 	}
+	$tw.utils.each(this.partTransclusions(), function(part) {
+		var tiddler = wiki.getTiddler(part.title),
+			node = tiddler && blockTypes.typeForContentType(wiki, tiddler.fields.type) ? part.node : null;
+		if(node) {
+			var o = owner(node);
+			if(o) {
+				node.setAttribute("data-ol-diagram-target", part.title);
+				if(o === node) {
+					node.setAttribute("data-ol-diagram", "yes");
+				}
+				self.diagrams.push({title: part.title, node: node, id: parseInt(o.getAttribute("data-ol-id"), 10)});
+			}
+		} else {
+			self.markPart(part.widget, part.title, owner);
+		}
+	});
+};
+
+/*
+The whole-tiddler transclusions of other tiddlers in this tiddler's own content (not inside another transcluded
+tiddler): [{title, widget, node}] in document order (node: the first element it renders, or undefined). The base of
+diagrams, part marks (mapDiagrams) and part labels (updateLabels). Only the text field counts: a field or an index of
+a tiddler is not that tiddler.
+*/
+OutlineWidget.prototype.partTransclusions = function() {
+	var host = this.tiddlerTitle,
+		body = this.findBodyTransclude(this),
+		out = [];
 	function walk(widget) {
 		$tw.utils.each(widget.children, function(child) {
-			// Only the whole tiddler (or its text field): a field or an index of a diagram tiddler is not a diagram
 			var whole = !child.transcludeIndex && (!child.transcludeField || child.transcludeField === "text"),
 				title = child.parseTreeNode && child.parseTreeNode.type === "transclude" && !child.transcludeVariable && whole ?
-					child.transcludeTitle : null,
-				tiddler = title && wiki.getTiddler(title),
-				node = tiddler && blockTypes.typeForContentType(wiki, tiddler.fields.type) ? elementNodes(child)[0] : null;
-			if(node) {
-				var o = owner(node);
-				if(o) {
-					node.setAttribute("data-ol-diagram-target", title);
-					if(o === node) {
-						node.setAttribute("data-ol-diagram", "yes");
-					}
-					self.diagrams.push({title: title, node: node, id: parseInt(o.getAttribute("data-ol-id"), 10)});
-				}
-			} else if(title && title !== self.tiddlerTitle) {
-				self.markPart(child, title, owner);
-			} else if(!isForeign(child, self.tiddlerTitle)) {
+					child.transcludeTitle : null;
+			if(title && title !== host) {
+				out.push({title: title, widget: child, node: elementNodes(child)[0]});
+			} else if(!isForeign(child, host)) {
 				walk(child);
 			}
 		});
 	}
-	walk(body);
+	if(body) {
+		walk(body);
+	}
+	return out;
+};
+
+/*
+Part labels: for every part (partTransclusions) the tiddlers tagged $:/tags/rimir/outline/PartLabel render into one
+.rr-ol-part-label element (ui/part-label: currentTiddler = the part), placed in the part's first element (its first
+item or cell for lists and tables). Awake and idle alike; a label that renders nothing is not in the page. Labels live
+outside the children (their own widget trees): kept while their part's element stays, refreshed with the changes,
+remade when the content re-rendered. Nothing at all without label tiddlers. `rendered`: the content may have changed
+(refreshed children or a changed text); otherwise, with the same label tiddlers, the parts are not looked for again
+and only the existing labels refresh (an unrelated change, e.g. a keystroke elsewhere, costs next to nothing).
+*/
+OutlineWidget.prototype.updateLabels = function(changedTiddlers, rendered) {
+	var self = this,
+		labelTitles = this.wiki.filterTiddlers(LABEL_FILTER).join("\n");
+	if(changedTiddlers && !rendered && labelTitles === this.labelTitles) {
+		$tw.utils.each(this.labels, function(label) {
+			label.widget.refresh(changedTiddlers);
+			self.placeLabel(label);
+		});
+		return;
+	}
+	this.labelTitles = labelTitles;
+	var old = this.labels || [],
+		kept = [],
+		parts = labelTitles ? this.partTransclusions() : [];
+	$tw.utils.each(parts, function(part) {
+		if(!part.node) {
+			return;
+		}
+		var label = null;
+		for(var i = 0; i < old.length; i++) {
+			if(old[i].node === part.node && old[i].title === part.title) {
+				label = old.splice(i, 1)[0];
+				break;
+			}
+		}
+		if(label) {
+			if(changedTiddlers) {
+				label.widget.refresh(changedTiddlers);
+			}
+		} else {
+			var element = self.document.createElement("span");
+			element.className = LABEL_CLASS;
+			label = {title: part.title, node: part.node, element: element, attached: false,
+				widget: self.wiki.makeTranscludeWidget(LABEL_TEMPLATE, {parentWidget: self, document: self.document,
+					parseAsInline: true, variables: {"rr-ol-part": part.title}})};
+			label.widget.render(element, null);
+		}
+		self.placeLabel(label);
+		kept.push(label);
+	});
+	$tw.utils.each(old, function(label) { self.dropLabel(label); });
+	this.labels = kept;
+};
+
+// Put label in the page while it shows something, take it out while it is empty
+OutlineWidget.prototype.placeLabel = function(label) {
+	var el = label.element,
+		filled = /\S/.test(el.textContent || "") || hasPicture(el);
+	if(filled && !label.attached) {
+		markerParent(label.node).appendChild(el);
+	} else if(!filled && label.attached && el.parentNode) {
+		el.parentNode.removeChild(el);
+	}
+	label.attached = filled;
+};
+
+// True when an img or svg element is below `node` (a label of only an icon is not empty)
+function hasPicture(node) {
+	return Array.prototype.some.call(node.children || [], function(child) {
+		var tag = (child.tagName || "").toLowerCase();
+		return tag === "img" || tag === "svg" || hasPicture(child);
+	});
+}
+
+OutlineWidget.prototype.dropLabel = function(label) {
+	if(label.element.parentNode) {
+		label.element.parentNode.removeChild(label.element);
+	}
+	label.widget.destroy();
 };
 
 // Mark the elements of transclusion widget `widget` of tiddler `title` as a part of the unit that contains them

@@ -25,11 +25,41 @@ tags: $:/tags/Stylesheet
 	outline-color: var(--rr-ol-other-tiddler);
 }
 
+/* An externalized single bullet (`* <$transclude … $mode="block"/>`): its text renders as a paragraph inside the li;
+   without the paragraph's margins it reads like any other bullet. Wikitext list items have no paragraph of their own,
+   so this only meets block content in a bullet */
+.rr-ol li > p:first-child {
+	margin-top: 0;
+	margin-bottom: 0;
+}
+
 /* Another tiddler's content inside the selected unit (an externalized part on its parent item's line): Shift-Enter
    opens it */
 .rr-ol-selected [data-ol-part] {
 	outline: 1px solid var(--rr-ol-other-tiddler);
 	outline-offset: 2px;
+}
+
+/* Part labels (outline-widget updateLabels; content from tiddlers tagged $:/tags/rimir/outline/PartLabel): a small tag
+   at the right of a transcluded part, also while the outline is idle */
+.rr-ol-part-label {
+	float: right;
+	margin-left: 0.6em;
+	padding: 0 0.4em;
+	border: 1px solid var(--rr-ol-other-tiddler);
+	border-radius: 3px;
+	font-size: 0.75em;
+	line-height: 1.6;
+	color: <<colour muted-foreground>>;
+	background: <<colour tiddler-background>>;
+	white-space: nowrap;
+}
+
+/* Overlay bar addons (tiddlers tagged $:/tags/rimir/outline/OverlayBar) */
+.rr-ol-overlay-addon {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
 }
 
 /* Transclusion overlay (outline-overlay.js): the transcluded tiddler's own outline over the unit. It starts a little

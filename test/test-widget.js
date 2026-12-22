@@ -340,6 +340,59 @@ describe("outline widget", function() {
 		expect(r.container.innerHTML).not.toContain("data-ol-part");
 	});
 
+	describe("part labels (tiddlers tagged $:/tags/rimir/outline/PartLabel)", function() {
+		var LABEL = {title: "Label", tags: "$:/tags/rimir/outline/PartLabel",
+			text: "<%if [<currentTiddler>has[status]] %><$text text={{{ [<currentTiddler>] [{!!status}] +[join[-]] }}}/><%endif%>"};
+
+		function labels(r) {
+			return elements(r.container).filter(function(el) {
+				return (el.attributes["class"] || "").split(" ").indexOf("rr-ol-part-label") !== -1;
+			}).map(function(el) { return el.textContent; });
+		}
+
+		function wiki(extra) {
+			return makeWiki([LABEL, $tw.wiki.getTiddler("$:/plugins/rimir/outline/ui/part-label").fields, {title: "T", text: "* T\n** <$transclude $tiddler=\"X\" $mode=\"block\"/>\n** b {{Z}}\n\n{{Y}}\n"},
+				{title: "X", text: "x", status: "open"}, {title: "Y", text: "y", status: "done"}, {title: "Z", text: "z"}].concat(extra || []));
+		}
+
+		it("render for every part, also while the outline is idle; a label that renders nothing gives no element", function() {
+			var r = renderIdle(wiki(), "T");
+			expect(labels(r)).toEqual(["X-open", "Y-done"]);
+		});
+
+		it("follow changes of the part; wake and sleep keep exactly one label per part", function() {
+			var w = wiki(), r = renderIdle(w, "T");
+			w.addTiddler(new $tw.Tiddler(w.getTiddler("X"), {status: "closed"}));
+			r.root.refresh({X: {modified: true}});
+			expect(labels(r)).toEqual(["X-closed", "Y-done"]);
+			r.widget.wake();
+			expect(labels(r)).toEqual(["X-closed", "Y-done"]);
+			r.widget.sleep();
+			expect(labels(r)).toEqual(["X-closed", "Y-done"]);
+		});
+
+		it("an unrelated change does not walk the tiddler again (only the labels refresh)", function() {
+			var w = wiki(), r = renderIdle(w, "T"), calls = 0, walk = r.widget.partTransclusions;
+			r.widget.partTransclusions = function() { calls++; return walk.apply(this, arguments); };
+			w.addTiddler({title: "Unrelated", text: "u"});
+			r.root.refresh({Unrelated: {modified: true}});
+			expect(calls).toBe(0);
+			expect(labels(r)).toEqual(["X-open", "Y-done"]);
+		});
+
+		it("follow changes of the host's text", function() {
+			var w = wiki(), r = renderIdle(w, "T");
+			w.addTiddler({title: "T", text: "{{Y}}\n"});
+			r.root.refresh({T: {modified: true}});
+			expect(labels(r)).toEqual(["Y-done"]);
+		});
+
+		it("none without label tiddlers", function() {
+			var r = renderIdle(makeWiki([{title: "T", text: "{{Y}}\n"}, {title: "Y", text: "y", status: "done"}]), "T");
+			expect(labels(r)).toEqual([]);
+		});
+	});
+
 	it("a transclusion unit, an only-transclusion item and a diagram get no part mark", function() {
 		var wiki = makeWiki([{title: "T", text: "* {{X}}\n\n{{X}}"}, {title: "X", text: "''x''"}]),
 			r = renderOutline(wiki, "T");

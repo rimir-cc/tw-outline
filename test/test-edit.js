@@ -270,8 +270,21 @@ describe("outline edit", function() {
 			expect(r.source).toBe("* a1\n** x\n* a2");
 			expect(r.kind).toBe("item");
 			expect(r.select).toBe(0);
-			var nested = ext("* a\n*# n1\n*# n2", ["*# n1"]);
-			expect(nested.source).toBe("# n1");
+		});
+
+		it("a single bullet anywhere keeps its line, with a block transclusion as its content; the part is its text, then its sub-items", function() {
+			var r = ext("* T\n** p1\n** decide\n*** ask\n**** detail\n** p3", ["** decide"]);
+			expect(r.text).toBe("* T\n** p1\n** <$transclude $tiddler=\"X\" $mode=\"block\"/>\n** p3");
+			expect(r.source).toBe("decide\n\n* ask\n** detail");
+			expect(r.kind).toBe("item");
+			expect(r.select).toBe("* T\n** p1\n".length);
+			// Top level: the list stays one list
+			expect(ext("* a\n* b\n** b1\n* c", ["* b"]).text).toBe("* a\n* <$transclude $tiddler=\"X\" $mode=\"block\"/>\n* c");
+			// No sub-items: just the text; mixed markers and skipped levels keep their relative markers
+			expect(ext("# a\n#* b", ["#* b"]).source).toBe("b");
+			expect(ext("* a\n** b\n**** deep\n*** c", ["** b"]).source).toBe("b\n\n** deep\n* c");
+			// The first sub-item alone takes the same form (no longer the end of its parent's line)
+			expect(ext("* a\n** a1\n** a2", ["** a1"]).text).toBe("* a\n** <$transclude $tiddler=\"X\" $mode=\"block\"/>\n** a2");
 		});
 
 		it("sibling sub-items of different levels (skipped levels) keep their relative markers", function() {
@@ -291,7 +304,8 @@ describe("outline edit", function() {
 				["p\n\n* a\n* b\n** b1\n* c\n* d", ["* b", "* c"]], ["p\n\n* a\n* b\n* c", ["* a", "* b"]],
 				["p\n\n* a\n* b", ["* a", "* b"]], ["* a\n** a1\n*** x\n** a2\n** a3\n* b", ["** a1", "** a2"]],
 				["* a\n** a1\n** a2\n* b", ["** a1", "** a2"]], ["* a\n*** x\n** y\n* b", ["*** x", "** y"]],
-				["<div>\n\nq\n\n</div>", ["q"]]].forEach(function(c) {
+				["<div>\n\nq\n\n</div>", ["q"]], ["* a\n** a1\n** a2", ["** a1"]], ["* a\n** a1\n*** x\n** a2", ["** a1"]],
+				["* a\n* b", ["* b"]]].forEach(function(c) {
 				var m = build(c[0]),
 					ids = c[1].map(function(src) { return idOf(m, src); }),
 					r = fmt.externalize(c[0], m, ids, "X");
@@ -299,22 +313,34 @@ describe("outline edit", function() {
 			});
 		});
 
-		it("not for sub-items that do not start at the parent's first one, nor for transclusions", function() {
-			var m = build("* a\n** a1\n** a2\n\n{{T}}");
-			expect(fmt.canExternalize(m, [idOf(m, "** a2")])).toBe(false);
-			expect(fmt.canExternalize(m, [idOf(m, "** a1")])).toBe(true);
+		it("a bullet whose text starts with block syntax keeps the older forms (the part would render differently)", function() {
+			["#42 fix login", "> quoted", "!note this", "* star", "; term", ": def", "| a |", "<<<", "---", "@@.x y@@", "$$$x", "\\define"].forEach(function(own) {
+				var text = "* a\n** b\n** " + own + "\n* c", m = build(text), id = idOf(m, "** " + own);
+				expect(own + " " + fmt.canExternalize(m, [id])).toBe(own + " false");
+				var top = "* a\n* " + own + "\n* c", mt = build(top), r = fmt.externalize(top, mt, [idOf(mt, "* " + own)], "X");
+				expect(own + " -> " + (r && r.text)).toBe(own + " -> * a\n\n{{X}}\n\n* c");
+			});
+		});
+
+		it("not for ranges of sub-items that do not start at the parent's first one, nor for transclusions; single bullets always", function() {
+			var m = build("* a\n** a1\n** a2\n** a3\n\n{{T}}");
+			expect(fmt.canExternalize(m, [idOf(m, "** a2"), idOf(m, "** a3")])).toBe(false);
+			expect(fmt.canExternalize(m, [idOf(m, "** a2")])).toBe(true);
+			expect(fmt.canExternalize(m, [idOf(m, "** a1"), idOf(m, "** a2")])).toBe(true);
 			expect(fmt.canExternalize(m, [idOf(m, "{{T}}")])).toBe(false);
-			expect(fmt.externalize(m.text, m, [idOf(m, "** a2")], "X")).toBeNull();
+			expect(fmt.externalize(m.text, m, [idOf(m, "** a2"), idOf(m, "** a3")], "X")).toBeNull();
 		});
 
 		it("a title that would break {{...}}: a transclude widget, set apart by blank lines (a line break after it at the end)", function() {
 			var W = "<$transclude $tiddler=\"A|B/parts/part1\" $mode=\"block\"/>";
 			expect(ext("a\n\nb", ["b"], "A|B/parts/part1").text).toBe("a\n\n" + W + "\n");
-			var r = ext("* a\n* b\n* c", ["* b"], "A|B/parts/part1");
-			expect(r.text).toBe("* a\n\n" + W + "\n\n* c");
+			var r = ext("* a\n* b\n* c", ["* a", "* b"], "A|B/parts/part1");
+			expect(r.text).toBe(W + "\n\n* c");
 			var m = build(r.text);
-			expect(m.units[fmt.externalize ? model.findUnit(m, r.select, "transclusion") : -1].kind).toBe("transclusion");
-			expect(ext("! H\n* a\nPara", ["* a"], "A|B/parts/part1").text).toBe("! H\n\n" + W + "\n\nPara");
+			expect(m.units[model.findUnit(m, r.select, "transclusion")].kind).toBe("transclusion");
+			expect(ext("! H\n* a\n* b\nPara", ["* a", "* b"], "A|B/parts/part1").text).toBe("! H\n\n" + W + "\n\nPara");
+			// A single bullet keeps its line (the widget form for every title)
+			expect(ext("* a\n* b\n* c", ["* b"], "A|B/parts/part1").text).toBe("* a\n* " + W + "\n* c");
 		});
 	});
 
@@ -336,7 +362,9 @@ describe("outline edit", function() {
 				["p\n\n* a\n* b\n** b1\n* c\n* d", ["* b", "* c"]], ["p\n\n* a\n* b\n* c", ["* a", "* b"]],
 				["* a\n** a1\n*** x\n** a2\n** a3\n* b", ["** a1", "** a2"]], ["* a\n** a1\n** a2\n* b", ["** a1", "** a2"]],
 				["* a\n*** x\n** y\n* b", ["*** x", "** y"]], ["* a\n*# n1\n*# n2", ["*# n1"]],
-				["*** x\n* y\n\np", ["*** x", "* y"]], ["<div>\n\nq\n\n</div>", ["q"]]].forEach(function(c) {
+				["*** x\n* y\n\np", ["*** x", "* y"]], ["<div>\n\nq\n\n</div>", ["q"]],
+				["* T\n** p1\n** decide\n*** ask\n**** detail\n** p3", ["** decide"]], ["* a\n* b\n** b1\n* c", ["* b"]],
+				["# a\n#* b", ["#* b"]], ["* a\n** b\n**** deep\n*** c", ["** b"]], ["* last\n** l1", ["** l1"]]].forEach(function(c) {
 				var t = roundTrip(c[0], c[1]);
 				expect(c[0] + " -> " + t.r.text).toBe(c[0] + " -> " + c[0]);
 				expect(t.ref.title).toBe("X");

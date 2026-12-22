@@ -954,6 +954,66 @@ describe("outline editor", function() {
 				expect(r.wiki.getTiddlerText("T/parts/part1")).toBe("b changed");
 			});
 
+			describe("Externalize as … (contributors tagged $:/tags/rimir/outline/ExternalizeAs)", function() {
+				var CONTRIBUTOR = {title: "Contrib", tags: "$:/tags/rimir/outline/ExternalizeAs", entries: "[[note]] [[task]] [[hidden]]",
+					caption: "As <<entry>>", applies: "[<entry>!match[hidden]]",
+					text: "<$action-createtiddler $basetitle={{{ [<entry>addprefix[New ]] }}} text=<<part-text>> caption=<<part-caption>> parent=<<host>> $savetitle=<<created-state>>><$action-createtiddler $basetitle={{{ [<createTiddler-title>addsuffix[/child]] }}} parent=<<createTiddler-title>>/></$action-createtiddler>"};
+
+				function asEntries(r, source) {
+					r.widget.select(r.idOf(source));
+					return r.widget.menuEntries(r.idOf(source)).filter(function(e) { return e.action === "externalize-as"; });
+				}
+
+				it("one entry per value of the contributor's entries filter, right after Externalize, hidden where applies is empty", function() {
+					var r = render("* T\n** decide\n*** ask", [CONTRIBUTOR]);
+					r.widget.select(r.idOf("** decide"));
+					var all = r.widget.menuEntries(r.idOf("** decide")),
+						at = all.findIndex(function(e) { return e.action === "externalize"; });
+					expect(all.slice(at + 1, at + 3).map(function(e) { return e.text; })).toEqual(["As note", "As task"]);
+					expect(asEntries(r, "** decide").length).toBe(2);
+				});
+
+				it("creates the part through the contributor (text, plain-text caption from its first line, host), writes the reference; one undo step takes back everything it made", function() {
+					var r = render("* T\n** ''decide'' budget\n*** ask", [CONTRIBUTOR]);
+					r.widget.select(r.idOf("** ''decide'' budget"));
+					r.widget.openMenu();
+					r.widget.runMenuEntry(r.widget.menu.entries.findIndex(function(e) { return e.action === "externalize-as" && e.entry === "task"; }));
+					expect(r.wiki.getTiddlerText("T")).toBe("* T\n** <$transclude $tiddler=\"New task\" $mode=\"block\"/>");
+					var part = r.wiki.getTiddler("New task");
+					expect(part.fields.text).toBe("''decide'' budget\n\n* ask");
+					expect(part.fields.caption).toBe("decide budget");
+					expect(part.fields.parent).toBe("T");
+					expect(r.wiki.tiddlerExists("New task/child")).toBe(true);
+					expect(r.wiki.tiddlerExists("$:/temp/rimir/outline/created/T")).toBe(false);
+					r.widget.undoStep(true);
+					expect(r.wiki.getTiddlerText("T")).toBe("* T\n** ''decide'' budget\n*** ask");
+					expect(r.wiki.tiddlerExists("New task")).toBe(false);
+					expect(r.wiki.tiddlerExists("New task/child")).toBe(false);
+					r.widget.undoStep(false);
+					expect(r.wiki.getTiddler("New task").fields.caption).toBe("decide budget");
+					expect(r.wiki.tiddlerExists("New task/child")).toBe(true);
+				});
+
+				it("prepare actions run first: what they write is there when the main actions render", function() {
+					var r = render("para\n\nb", [{title: "Contrib", tags: "$:/tags/rimir/outline/ExternalizeAs", entries: "[[x]]", caption: "X",
+						prepare: "<$action-setfield $tiddler=\"$:/temp/draft\" name=<<part-caption>>/>",
+						text: "<$action-createtiddler $basetitle={{$:/temp/draft!!name}} text=<<part-text>> $savetitle=<<created-state>>/>"}]);
+					r.widget.select(r.idOf("b"));
+					r.widget.externalizeAs("Contrib", "x");
+					expect(r.wiki.getTiddlerText("b")).toBe("b");
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\n{{b}}");
+				});
+
+				it("a contributor that creates nothing: nothing is written, what it wrote is taken back", function() {
+					var r = render("para\n\nb", [{title: "Contrib", tags: "$:/tags/rimir/outline/ExternalizeAs", entries: "[[x]]", caption: "X",
+						text: "<$action-setfield $tiddler=\"Side\" text=\"s\"/>"}]);
+					r.widget.select(r.idOf("b"));
+					expect(r.widget.externalizeAs("Contrib", "x")).toBe(true);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\nb");
+					expect(r.wiki.tiddlerExists("Side")).toBe(false);
+				});
+			});
+
 			function inlineEntry(r, source) {
 				r.widget.select(r.idOf(source));
 				return (r.widget.menuEntries(r.idOf(source)) || []).filter(function(e) { return e.action === "inline"; })[0];
@@ -965,6 +1025,9 @@ describe("outline editor", function() {
 				expect(entry.group).toBe("group-more");
 				press(r, 13, {alt: true});
 				r.widget.setMenuActive(r.widget.menu.entries.findIndex(function(e) { return e.action === "inline"; }));
+				press(r, 13);
+				// The part has fields of its own (caption, note): Inline asks; Enter takes the first answer, delete
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n\n{{Part 7}}\n\n* d");
 				press(r, 13);
 				expect(r.wiki.getTiddlerText("T")).toBe("* a\n* b\n* c\n* d");
 				expect(r.wiki.tiddlerExists("Part 7")).toBe(false);
@@ -981,13 +1044,13 @@ describe("outline editor", function() {
 				expect(r.wiki.tiddlerExists("Part 7")).toBe(false);
 			});
 
-			it("inline of an externalized part on an item's line: its items become the item's sub-items again", function() {
+			it("inline of an externalized single bullet: its text and sub-items come back", function() {
 				var r = render("* a\n** a1\n** a2\n* b");
 				r.widget.select(r.idOf("** a1"));
 				r.widget.externalizeSelected();
 				r.refresh();
-				expect(r.wiki.getTiddlerText("T")).toBe("* a <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>\n** a2\n* b");
-				r.widget.select(r.idOf("* a <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>"));
+				expect(r.wiki.getTiddlerText("T")).toBe("* a\n** <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>\n** a2\n* b");
+				r.widget.select(r.idOf("** <$transclude $tiddler=\"T/parts/part1\" $mode=\"block\"/>"));
 				expect(r.widget.inlineSelected()).toBe(true);
 				expect(r.wiki.getTiddlerText("T")).toBe("* a\n** a1\n** a2\n* b");
 				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(false);
@@ -1003,6 +1066,89 @@ describe("outline editor", function() {
 					expect(r.widget.inlineSelected()).toBe(true);
 					expect(i + ": " + r.wiki.getTiddlerText("T")).toBe(i + ": " + c[1].replace("{{Part 7}}", "p"));
 					expect(i + ": " + r.wiki.tiddlerExists("Part 7")).toBe(i + ": true");
+				});
+			});
+
+			it("inline keeps the part when another tiddler's field or the host's own field names it", function() {
+				[[{title: "Part 7", text: "p"}, {title: "O", text: "o", parent: "Part 7"}],
+					[{title: "Part 7", text: "p"}, {title: "T", text: "para\n\n{{Part 7}}", related: "Part 7"}]].forEach(function(others, i) {
+					var r = render("para\n\n{{Part 7}}", others);
+					r.widget.select(r.idOf("{{Part 7}}"));
+					expect(r.widget.inlineSelected()).toBe(true);
+					expect(i + ": " + r.wiki.getTiddlerText("T")).toBe(i + ": para\n\np");
+					expect(i + ": " + r.wiki.tiddlerExists("Part 7")).toBe(i + ": true");
+				});
+			});
+
+			it("inline deletes a timestamp-titled part although dates, revisions or the story list hold that string", function() {
+				var r = render("para\n\n{{20261222120000000}}", [{title: "20261222120000000", text: "p"},
+					{title: "O", text: "o", modified: "20261222120000000", revision: "20261222120000000"},
+					{title: "$:/StoryList", list: "20261222120000000 T"}]);
+				r.widget.select(r.idOf("{{20261222120000000}}"));
+				r.widget.inlineSelected();
+				expect(r.wiki.getTiddlerText("T")).toBe("para\n\np");
+				expect(r.wiki.tiddlerExists("20261222120000000")).toBe(false);
+			});
+
+			it("a part with own fields that something else still uses: no question (it cannot go), the text comes back, the part stays", function() {
+				var r = render("para\n\n{{Part 7}}", [{title: "Part 7", text: "p", caption: "Budget"}, {title: "O", text: "o", parent: "Part 7"}]);
+				r.widget.select(r.idOf("{{Part 7}}"));
+				r.widget.inlineSelected();
+				expect(r.widget.menu).toBeFalsy();
+				expect(r.wiki.getTiddlerText("T")).toBe("para\n\np");
+				expect(r.wiki.tiddlerExists("Part 7")).toBe(true);
+			});
+
+			it("the question shows a caption with $ signs as it is", function() {
+				var r = render("para\n\n{{Part 7}}", [{title: "Part 7", text: "p", caption: "cost $& $$"},
+					$tw.wiki.getTiddler("$:/plugins/rimir/outline/language/block/inline-delete").fields]);
+				r.widget.select(r.idOf("{{Part 7}}"));
+				r.widget.inlineSelected();
+				expect(r.widget.menu.entries[0].text).toContain("cost $& $$");
+			});
+
+			describe("a part with fields beyond plain text: Inline asks first", function() {
+				function asked() {
+					var r = render("para\n\n{{Part 7}}", [{title: "Part 7", text: "p", caption: "Budget", status: "open"}]);
+					r.widget.select(r.idOf("{{Part 7}}"));
+					expect(r.widget.inlineSelected()).toBe(true);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\n{{Part 7}}");
+					expect(r.widget.menu.entries.map(function(e) { return e.action + ":" + (e.arg || e.type); }))
+						.toEqual(["inline:delete", "inline:keep", "cancel:cancel"]);
+					return r;
+				}
+
+				it("delete: the text comes back, the part goes; one undo step brings both back", function() {
+					var r = asked();
+					r.widget.runMenuEntry(0);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\np");
+					expect(r.wiki.tiddlerExists("Part 7")).toBe(false);
+					r.widget.undoStep(true);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\n{{Part 7}}");
+					expect(r.wiki.getTiddler("Part 7").fields.status).toBe("open");
+				});
+
+				it("keep: the text comes back, the part stays", function() {
+					var r = asked();
+					r.widget.runMenuEntry(1);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\np");
+					expect(r.wiki.tiddlerExists("Part 7")).toBe(true);
+				});
+
+				it("cancel: nothing changes", function() {
+					var r = asked();
+					r.widget.runMenuEntry(2);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\n{{Part 7}}");
+					expect(r.wiki.tiddlerExists("Part 7")).toBe(true);
+				});
+
+				it("delete still keeps a part something else names", function() {
+					var r = render("para\n\n{{Part 7}}", [{title: "Part 7", text: "p", caption: "Budget"}, {title: "O", text: "{{Part 7}}"}]);
+					r.widget.select(r.idOf("{{Part 7}}"));
+					r.widget.inlineSelected();
+					r.widget.runMenuEntry(0);
+					expect(r.wiki.getTiddlerText("T")).toBe("para\n\np");
+					expect(r.wiki.tiddlerExists("Part 7")).toBe(true);
 				});
 			});
 
@@ -1031,11 +1177,14 @@ describe("outline editor", function() {
 				expect(r.wiki.tiddlerExists("T/parts/part1")).toBe(false);
 			});
 
-			it("no externalize entry for sub-items in the middle", function() {
-				var r = render("* a\n** a1\n** a2\n* b");
+			it("externalize for a single sub-item in the middle; no entry for a range of sub-items in the middle", function() {
+				var r = render("* a\n** a1\n** a2\n** a3\n* b");
 				r.widget.select(r.idOf("** a2"));
 				press(r, 13, {alt: true});
-				expect(labels(r)).not.toContain("externalize:undefined");
+				expect(labels(r)).toContain("externalize:undefined");
+				r.widget.closeMenu();
+				r.widget.selectRange(r.idOf("** a2"), r.idOf("** a3"));
+				press(r, 13, {alt: true});
 				expect(r.widget.menu.entries.some(function(e) { return e.action === "externalize"; })).toBe(false);
 			});
 

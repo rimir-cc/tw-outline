@@ -9,6 +9,9 @@ group-add: Add to this item
 group-more: More
 externalize: Externalize (into its own tiddler)
 inline: Inline (put the transcluded text here)
+group-inline: Inline: delete the part?
+inline-delete: Yes, delete $title$ (unless something else uses it)
+inline-keep: No, keep $title$
 edit-target: Edit $title$
 group-delete: Delete?
 delete: Yes, delete

@@ -1,0 +1,6 @@
+title: $:/plugins/rimir/outline/ui/part-label
+
+\whitespace trim
+<!-- The label of one part (outline-widget updateLabels): every tiddler tagged $:/tags/rimir/outline/PartLabel, with
+     currentTiddler = the part (the transcluded tiddler) and <<rr-ol-part>> its title -->
+<$tiddler tiddler=<<rr-ol-part>>><$list filter="[all[shadows+tiddlers]tag[$:/tags/rimir/outline/PartLabel]!has[draft.of]]" variable="rr-ol-label"><$transclude $tiddler=<<rr-ol-label>> $mode="inline"/></$list></$tiddler>
